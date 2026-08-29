@@ -14,13 +14,15 @@ from .ais import AisFeed, AisPositionReport
 from .detectors import ActionClass, Indicator, run_all
 from .eo import Camera, EoTrack
 from .forensic import ForensicPackage, Incident, Sentinel1Pass, build_forensic_package
-from .geodesy import LatLon, haversine_m, m_to_nm
+from .geodesy import LatLon, haversine_m, initial_bearing_deg, m_to_nm
+from .identity import mmsi_flag
 from .ledger import EvidenceLedger, LedgerTerm, RejectedHypothesis, TermKind
 from .prioritisation import PrioritisationResult, prioritise
 from .scene import Scene
-from .spoofing import GnssAssessment, assess_gnss
+from .spoofing import GnssAssessment, NeighbourhoodAssessment, PeerObservation, assess_gnss, neighbourhood_assessment
 
 _NEIGHBOURHOOD_RADIUS_NM = 40.0
+_NEIGHBOURHOOD_WIDE_RADIUS_NM = _NEIGHBOURHOOD_RADIUS_NM * 2.0
 _NEIGHBOURHOOD_WINDOW_S = 20 * 60
 
 
@@ -50,23 +52,69 @@ def _is_anomalous(reports: list[AisPositionReport], t: float) -> bool:
     return False
 
 
-def _neighbourhood_counts(
-    feed: AisFeed, suspect_mmsi: int, suspect_pos: LatLon, suspect_t: float
-) -> tuple[int, int]:
+def _neighbourhood_peers(
+    feed: AisFeed,
+    suspect_mmsi: int,
+    suspect_pos: LatLon,
+    suspect_t: float,
+    suspect_flag: str | None,
+    *,
+    radius_nm: float,
+) -> list[PeerObservation]:
+    """Every track in range, with the flag and bearing data the independence
+    and anisotropy guards need (build plan tech-doc Section 6.4 guards --
+    peer-set independence and the directional check).
+    """
+
     by = feed.by_mmsi()
-    k = n = 0
+    out: list[PeerObservation] = []
     for mmsi, reports in by.items():
         if mmsi == suspect_mmsi:
             continue
         anchor = _report_near(reports, suspect_t)
         if anchor is None or abs(anchor.t - suspect_t) > _NEIGHBOURHOOD_WINDOW_S:
             continue
-        if m_to_nm(haversine_m(anchor.pos, suspect_pos)) > _NEIGHBOURHOOD_RADIUS_NM:
+        if m_to_nm(haversine_m(anchor.pos, suspect_pos)) > radius_nm:
             continue
-        n += 1
-        if _is_anomalous(reports, suspect_t):
-            k += 1
-    return k, n
+        out.append(
+            PeerObservation(
+                mmsi=mmsi,
+                anomalous=_is_anomalous(reports, suspect_t),
+                bearing_from_suspect_deg=initial_bearing_deg(suspect_pos, anchor.pos),
+                same_flag=(suspect_flag is not None and mmsi_flag(mmsi) == suspect_flag),
+            )
+        )
+    return out
+
+
+def _neighbourhood_for(
+    feed: AisFeed, suspect_mmsi: int, suspect_pos: LatLon, suspect_t: float, p_ambient: float
+) -> NeighbourhoodAssessment:
+    """Independence-filtered neighbourhood assessment, widening the search
+    radius once if the naive read is about to call the hull ISOLATED
+    (incriminating) on a set of confirming peers that all sit in one bearing
+    sector from it.
+
+    The widen only applies on that branch, not on a REGIONAL read: a real
+    regional GNSS-denial footprint sits along a coastline or basin edge, so
+    its affected peers are anisotropic from plain geography, not because it
+    is secretly a narrow jammer lobe. Retrying there would flip a correct
+    exoneration. The tech-doc concern -- a lone hull sitting inside a
+    jammer's narrow lobe getting wrongly cleared as ISOLATED-but-actually-
+    covered -- only applies when the naive result is about to incriminate.
+    """
+
+    suspect_flag = mmsi_flag(suspect_mmsi)
+    peers = _neighbourhood_peers(
+        feed, suspect_mmsi, suspect_pos, suspect_t, suspect_flag, radius_nm=_NEIGHBOURHOOD_RADIUS_NM
+    )
+    assessment = neighbourhood_assessment(peers, p_ambient=max(p_ambient, 0.3))
+    if assessment.anisotropic and assessment.result.llr_db > 0:
+        wide_peers = _neighbourhood_peers(
+            feed, suspect_mmsi, suspect_pos, suspect_t, suspect_flag, radius_nm=_NEIGHBOURHOOD_WIDE_RADIUS_NM
+        )
+        return neighbourhood_assessment(wide_peers, p_ambient=max(p_ambient, 0.3), radius_widened=True)
+    return assessment
 
 
 def _duplicate_identity_positions(
@@ -139,10 +187,10 @@ def assess_all_gnss(scene: Scene, feed: AisFeed | None) -> dict[str, GnssAssessm
         # itself exhibits the anomaly (tech doc: "let k of them exhibit the
         # same anomaly class"). Running it on a clean track manufactures a
         # false "isolated adversary" verdict.
+        nb_assessment: NeighbourhoodAssessment | None = None
         if _is_anomalous(reports, scene.now):
-            k, n = _neighbourhood_counts(feed, c.mmsi, pos, scene.now)
-        else:
-            k, n = 0, 0
+            p_amb = isample.mean if isample is not None else 0.6
+            nb_assessment = _neighbourhood_for(feed, c.mmsi, pos, scene.now, p_amb)
         cam_track: tuple[Camera, EoTrack] | None = c.eo_tracks[0] if c.eo_tracks else None
         assessment = assess_gnss(
             contact_id=c.contact_id,
@@ -152,8 +200,19 @@ def assess_all_gnss(scene: Scene, feed: AisFeed | None) -> dict[str, GnssAssessm
             imo=c.imo,
             duplicate_mmsi_positions=_duplicate_mmsi_positions(reports),
             duplicate_identity_positions=_duplicate_identity_positions(feed, c.mmsi, scene.now),
-            neighbourhood_k=k if n > 0 else None,
-            neighbourhood_n=n if n > 0 else None,
+            # nb_assessment.result.n is >= 1 even with zero real peers --
+            # neighbourhood_test() clamps it internally so the binomial math
+            # never divides by zero. Gating on n_peers_seen (the actual,
+            # unclamped count) is what tells "no peers at all" apart from
+            # "one peer, zero anomalous"; gating on result.n would fabricate
+            # an ISOLATED verdict out of a contact with no neighbours in
+            # range, which is exactly the false accusation this test exists
+            # to avoid.
+            neighbourhood_k=nb_assessment.result.k if nb_assessment and nb_assessment.n_peers_seen > 0 else None,
+            neighbourhood_n=nb_assessment.result.n if nb_assessment and nb_assessment.n_peers_seen > 0 else None,
+            neighbourhood_independence_ok=nb_assessment.independence_ok if nb_assessment else True,
+            neighbourhood_anisotropic=nb_assessment.anisotropic if nb_assessment else False,
+            neighbourhood_radius_widened=nb_assessment.radius_widened if nb_assessment else False,
             interference=isample,
             cam=cam_track[0] if cam_track else None,
             eo_track=cam_track[1] if cam_track else None,
