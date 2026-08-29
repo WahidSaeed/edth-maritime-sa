@@ -1,0 +1,15 @@
+{
+  "window_id": "noaa-ny-harbor",
+  "source": "NOAA Marine Cadastre",
+  "provenance": "calibration",
+  "bbox_latlon": [
+    40.3,
+    -74.3,
+    40.8,
+    -73.65
+  ],
+  "start": "2023-12-15T14:00:00+00:00",
+  "end": "2023-12-15T17:00:00+00:00",
+  "n_messages": 34629,
+  "n_vessels": 323
+}

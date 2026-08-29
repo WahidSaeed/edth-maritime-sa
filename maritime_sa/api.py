@@ -75,20 +75,40 @@ _SCENE_CACHE_MAX = 8
 _AT_BUCKET_S = 60.0
 
 
+def _env(name: str, default: str = "") -> str:
+    """An env var that is *set but blank* means "unset".
+
+    `.env.example` ships the optional knobs as bare `NAME=`, so `os.environ.get`
+    returns "" rather than falling back to its default -- following the
+    documented setup would otherwise crash on `float("")`.
+    """
+    return (os.environ.get(name) or "").strip() or default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = _env(name)
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        raise HTTPException(500, f"{name}={raw!r} is not a number")
+
+
 def _archive_window_s() -> float:
-    return float(os.environ.get("MARITIME_SCENE_WINDOW", str(6 * 3600)))
+    return _env_float("MARITIME_SCENE_WINDOW", 6 * 3600)
 
 
 def _build_configured_bundle():
     """Build the scene the environment asks for: seeded, live, or archived."""
 
-    source = os.environ.get("MARITIME_SCENE_SOURCE", "synthetic").strip().lower()
-    manifest = os.environ.get("MARITIME_MANIFEST") or None
+    source = _env("MARITIME_SCENE_SOURCE", "synthetic").lower()
+    manifest = _env("MARITIME_MANIFEST") or None
     if source == "live":
-        listen = float(os.environ.get("MARITIME_SCENE_LISTEN", "120"))
-        return build_live_scene(listen_s=listen, manifest_path=manifest)
+        return build_live_scene(listen_s=_env_float("MARITIME_SCENE_LISTEN", 120.0),
+                                manifest_path=manifest)
     if source == "archive":
-        at = os.environ.get("MARITIME_SCENE_AT", "").strip()
+        at = _env("MARITIME_SCENE_AT")
         if not at:
             raise HTTPException(500, "MARITIME_SCENE_SOURCE=archive requires MARITIME_SCENE_AT")
         return build_archive_scene(at, window_s=_archive_window_s(), manifest_path=manifest)

@@ -14,11 +14,17 @@ archived public data** — see [Data sources](#data-sources).
 
 Two modes over one data model:
 
-- **Watch mode** — fuse coastal EO/thermal, the declared transit manifest,
-  and a degraded/adversarial AIS picture into a **ranked queue of contacts of
-  concern**, each with an evidence card: track, indicators, an
-  additive‑decibel confidence ledger, and the *cheapest sufficient*
-  protective action.
+- **Watch mode** — fuse the declared transit manifest, live navigational
+  warnings, an independent GNSS‑interference field, and a degraded/adversarial
+  AIS picture into a **ranked queue of contacts of concern**, each with an
+  evidence card: track, indicators, an additive‑decibel confidence ledger, and
+  the *cheapest sufficient* protective action.
+
+  > **No EO/thermal in the live picture.** There is no public feed for coastal
+  > EO sites on this coast, so EO contacts exist **only in the seeded
+  > scenario**. The live path declares the layer unavailable rather than
+  > substituting synthetic contacts into a real scene — see
+  > [Status: real vs simulated](#status-real-vs-simulated).
 - **Forensic mode** — on an incident, assemble a **signed, decomposable
   evidence package** (victim track with gap provenance, nearby contacts, GNSS
   interference state, NAVTEX in force, nearest Sentinel‑1 pass, indicator
@@ -105,11 +111,12 @@ historical:
 | GNSS interference | `adsb.lol` — per‑aircraft NIC/NACp | `gpsjam.org` daily H3 tiles | **none** |
 | Currents + wind | Open‑Meteo Marine + Forecast | Open‑Meteo reanalysis | **none** |
 | AIS‑derived events | — | Global Fishing Watch v3 (encounters/STS, gaps, loitering, port visits) | free token |
+| Navigational warnings | NGA Maritime Safety Info broadcast (`sources/navtex.py`) — mine danger areas and corridor instructions parsed into geofence zones | cached response | **none** |
 | Declared manifest | operator‑supplied JSON (`$MARITIME_MANIFEST`) | same | — |
-| Coastal EO/thermal | no public feed — simulated in the seeded scenario only | | |
+| Coastal EO/thermal | **none — no public feed exists.** Seeded scenario only; the live path reports the layer unavailable | | |
 
-Two layers need **no credentials**, so a real ambient‑interference field and
-a real drift field come up out of the box:
+Three layers need **no credentials**, so a real ambient‑interference field, a
+real drift field and real navigational warnings come up out of the box:
 
 ```bash
 pip install -e ".[live]"
@@ -364,8 +371,11 @@ install && npm run dev`.
 
 **Live or archived real data** — AIS positions (`aisstream.io`, or replayed
 from the local store), the ADS‑B half of the GNSS interference field
-(`adsb.lol` live, `gpsjam.org` archived), currents and wind (Open‑Meteo), and
-AIS‑derived encounter/gap/loitering/port‑visit events (Global Fishing Watch).
+(`adsb.lol` live, `gpsjam.org` archived), currents and wind (Open‑Meteo),
+**navigational warnings (NGA Maritime Safety Information — mine danger areas
+and Ukrainian coastal‑approach instructions, parsed into live geofence
+zones)**, and AIS‑derived encounter/gap/loitering/port‑visit events (Global
+Fishing Watch).
 The AIS self‑report and behavioural halves of the interference field are
 computed off the real feed.
 
@@ -374,10 +384,16 @@ the GNSS interference field and spoof/jam discrimination maths, identity and
 (stub) sanctions matching, the whole deciban ledger, prioritisation, the
 forensic packager, retro‑validation.
 
-**Simulated** — the coastal EO/thermal feed and its geolocation; the
-seeded scenario's manifest, vessel metadata and fast‑contact case; the
-Sentinel‑1 pass metadata. In live and archived mode these layers are
+**Simulated, seeded scenario only** — the coastal EO/thermal feed and its
+geolocation; the seeded scenario's manifest, vessel metadata and fast‑contact
+case; the Sentinel‑1 pass metadata. In live and archived mode these layers are
 reported unavailable rather than faked — `GET /provenance` says which.
+
+There is **no EO in a live scene**: no public feed exists for coastal EO sites
+on this coast, so `EO-FAST-01` and `EO-DRIFT-01` appear under
+`MARITIME_SCENE_SOURCE=synthetic` and nowhere else. SAR is likewise
+metadata‑only — `Sentinel1Pass` is a forensic field with no connector behind
+it. Neither is claimed as a working fusion input.
 
 **Unavailable, stated as such** — satellite AIS, coastal radar, real manifest
 access, real air‑defence status, and — measured, not assumed — **ADS‑B

@@ -123,9 +123,20 @@ class GeofenceSet:
         return best
 
     def navtex_in_force(self, t: float) -> list[Zone]:
+        """Broadcast warnings applying at ``t``, whatever hazard they describe.
+
+        Keyed on carrying verbatim broadcast ``text``, not on ``kind``. A
+        "MINING OPERATIONS IN PROGRESS" warning is classified MINE_DANGER so it
+        draws as a hazard, but it is still a navigational warning in force --
+        and it is the one an underwriter or prosecutor most needs to see, since
+        it establishes what the master was told. Filtering on
+        ``kind is NAVTEX_WARNING`` silently dropped exactly those from the
+        forensic package. Hand-placed zones (anchorages, port approaches) carry
+        no broadcast text and stay out.
+        """
         out = []
         for z in self.zones:
-            if z.kind is not ZoneKind.NAVTEX_WARNING:
+            if not (z.kind is ZoneKind.NAVTEX_WARNING or z.text):
                 continue
             if z.in_force_from is not None and t < z.in_force_from:
                 continue

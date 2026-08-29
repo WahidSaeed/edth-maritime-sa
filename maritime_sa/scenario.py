@@ -1181,7 +1181,8 @@ def build_real_scene(
     which would make a real scene quietly indistinguishable from the demo.
     """
 
-    from .sources import adsb, ais_store, aisstream, gfw, gpsjam, manifest_file, openmeteo
+    from .sources import (adsb, ais_store, aisstream, gfw, gpsjam, manifest_file,
+                          navtex, openmeteo)
     from .sources.base import Provenance, SourceUnavailable
 
     prov = Provenance(window=window)
@@ -1265,6 +1266,20 @@ def build_real_scene(
 
     # --- tracks, with coverage and density measured from the feed ---
     gf = _geofences()
+
+    # --- NAVTEX: live warnings replace the hand-placed hazard boxes ---
+    # The seeded geofences carry an illustrative mine box; when the broadcast
+    # feed answers, its zones are authoritative for the hazard layer, so the
+    # placeholders are dropped rather than drawn alongside real ones.
+    try:
+        nav, report = navtex.fetch(window)
+        prov.add(report)
+        if nav.zones:
+            placeholder = {ZoneKind.MINE_DANGER, ZoneKind.NAVTEX_WARNING}
+            gf.zones = [z for z in gf.zones if z.kind not in placeholder]
+            gf.zones.extend(nav.zones)
+    except SourceUnavailable as exc:
+        prov.unavailable(exc.source, "navtex", exc.reason)
 
     def manifest_silence_fn(mmsi: int, t: float, pos: LatLon) -> bool:
         return manifest.is_manifested(mmsi, t) and gf.corridors[0].deviation_nm(pos) < 6.0

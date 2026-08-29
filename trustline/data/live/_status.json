@@ -1,0 +1,13 @@
+{
+  "started": "2026-08-29T08:09:59.631720+00:00",
+  "updated": "2026-08-29T09:06:45.758810+00:00",
+  "elapsed_s": 3406,
+  "rows": 140314,
+  "unique_mmsi": 24610,
+  "static_msgs": 19202,
+  "reconnects": 1,
+  "rows_per_s": 41.19,
+  "current_file": "../data/live/ais_20260829_09.csv",
+  "source": "aisstream.io",
+  "schema": "noaa_marine_cadastre_compatible"
+}
