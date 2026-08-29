@@ -33,6 +33,7 @@ maritime-sa record --for 30m              # append live AIS to the replay store
 maritime-sa sources [--at WHEN]           # what each layer can currently reach
 maritime-sa forensic --export underwriter # also: imo | sanctions | prosecutor
 maritime-sa retro                         # precision@5, lead time, Brier
+maritime-sa retro --month                 # the same over all 30 days of the demo month
 maritime-sa serve                         # FastAPI on :8000, /docs
 ```
 
@@ -61,7 +62,9 @@ Both services together: `docker compose up --build` (`data/` mounted read-only).
 
 Copy `.env.example` to `.env`. The ones that change behaviour most:
 
-- `MARITIME_SCENE_SOURCE` = `synthetic` (default, offline) | `live` | `archive`,
+- `MARITIME_SCENE_SOURCE` = `month` (the 30-day demo, what `docker compose up`
+  serves) | `synthetic` (the single seeded window, default in code) | `live` |
+  `archive`,
   with `MARITIME_SCENE_AT` / `MARITIME_SCENE_WINDOW` / `MARITIME_SCENE_LISTEN`.
   This is the single switch deciding where positions come from; there is no code
   path that mixes them.
@@ -80,6 +83,13 @@ Ingest → tracks → fusion → ledger → queue, assembled in `pipeline.run_wa
   against), `build_live_scene()`, `build_archive_scene(at)`. The latter two both go
   through `build_real_scene(window)`, which picks each layer's live or archive
   connector off `window.is_live`.
+- **`month.py`** — the 30-day demo month, built on `scenario.py`'s helpers. A
+  seeded draw puts one of fourteen vignettes on each of fourteen distinct days
+  and leaves sixteen quiet; each day is its own window, built and scored at
+  that day's end, so a verdict belongs to a day rather than to the month. The
+  sixteen quiet days are load-bearing — they are the denominator
+  `retro --month` measures the false-alarm rate against. `build_watch_scene()`
+  is untouched by it and stays the labelled set for `retro`.
 - **`sources/`** — one module per layer, each taking a `Window` and returning
   `(data, SourceReport)` or raising `SourceUnavailable`. AIS live is
   `aisstream.py` (WebSocket); AIS archive is `ais_store.py`, a day-partitioned
@@ -165,6 +175,17 @@ read that file first — the failure message says what the rule is protecting.
   The one contradiction the guards must not swallow — reporting an underway
   speed from a position that has not moved — is scored directly as
   `REPORTED_MOTION_FROZEN`, before the guards run.
+- **Scenery must not trip a real check.** Three ways the demo month's traffic
+  can, all found by running hulls for 24 h rather than 6: a hull that steams
+  out and back ends where it started, and `REPORTED_MOTION_FROZEN` compares
+  first fix to last over the contiguous run, so round trips read as "reports
+  12 kn, has moved 0 m" — background traffic makes one-way passages along its
+  own declared lane, which also stops it wandering off-corridor; nothing on
+  AIS may exceed 20 kn, where `_duplicate_mmsi_positions` starts reading one
+  hull as two transmitters; and an interference observation is stamped with
+  the instant it was made, so `_interference_field` takes its span (a field
+  laid over one window samples as *unknown* everywhere else on the clock).
+  The fix is always to make the scenery honest, never to soften the check.
 - **Kinematic checks never straddle an AIS gap.** `_contiguous_run` trims to the
   observed stretch; measuring first-to-last across a silence measures the
   silence, which the gap classifier already scores.

@@ -101,51 +101,79 @@ class Vignette:
     blurb: str
     expect: str                 # the headline the console shows on that day
     exculpatory: bool = False   # true => the demo point is that nothing fires
+    # --- what the retro harness scores this day against ----------------
+    contact_id: str = ""        # the hull the case is about
+    threat: bool = False        # ground truth, for calibration
+    expect_rank: int | None = None      # required queue rank, None => stay quiet
+    expect_gap: str | None = None       # required GapClass on the case hull
+    # Every hull belonging to this event. Usually just the one; the spoofed
+    # ring is five, and counting the other four as false positives would
+    # understate precision for no reason other than bookkeeping.
+    case_group: tuple[str, ...] = ()
+
+    @property
+    def hulls(self) -> tuple[str, ...]:
+        return self.case_group or ((self.contact_id,) if self.contact_id else ())
 
 
 VIGNETTES: tuple[Vignette, ...] = (
     Vignette("fast-contact", "Fast contact closing on an anchored merchant",
              "Night, low freeboard, 34 kn, no AIS, EO-only, tracking onto a laden hull at anchor.",
-             "request_air_defence"),
+             "request_air_defence",
+             contact_id="EO-FAST-01", threat=True, expect_rank=1),
     Vignette("drifting-mine", "Unpowered drifter on the current",
              "Velocity matches current+wind, no wake, tiny cross-section, no transponder.",
-             "hazard_broadcast"),
+             "hazard_broadcast",
+             contact_id="EO-DRIFT-01", threat=False, expect_rank=1),
     Vignette("sts-transfer", "Ship-to-ship transfer outside the anchorage",
              "Two tankers paired at walking pace 9 nm outside the designated anchorage.",
-             "generate_dossier"),
+             "generate_dossier",
+             contact_id="AIS-352001999", threat=True, expect_rank=1),
     Vignette("gap-reappear", "Silence, then a reappearance 30 nm off",
              "A long unexplained gap with no coverage, density or manifest explanation.",
-             "generate_dossier"),
+             "generate_dossier",
+             contact_id="AIS-352004111", threat=True, expect_rank=1, expect_gap="unexplained"),
     Vignette("identity-theft", "A second hull broadcasting a declared identity",
              "A stolen MMSI/IMO/name transmitted 90 nm from the real ship, from a clean cell.",
-             "generate_dossier"),
+             "generate_dossier",
+             contact_id="AIS-271000999", threat=True, expect_rank=1),
     Vignette("neighbourhood-spoof", "Small craft snapped onto a spoofed ring",
              "Five hulls frozen on an exact circle with clean accuracy flags -- spoofing, not jamming.",
-             "generate_dossier"),
+             "generate_dossier",
+             contact_id="AIS-272500401", threat=True, expect_rank=5,
+             case_group=tuple(f"AIS-{272500401 + i}" for i in range(5))),
     Vignette("ambient-jamming", "Fourteen hulls degrade together",
              "A whole neighbourhood loses GNSS at once: jamming, and therefore exculpatory.",
-             "none", exculpatory=True),
+             "none", exculpatory=True,
+             contact_id="AIS-273345001", threat=False, expect_rank=None),
     Vignette("defensive-silence", "A manifested ship goes dark in the corridor",
              "Expected behaviour in this corridor, classified as such and not flagged.",
-             "none", exculpatory=True),
+             "none", exculpatory=True,
+             contact_id="AIS-215881000", threat=False, expect_rank=None, expect_gap="defensive_silence"),
     Vignette("receiver-coverage", "Silence where the receivers do not reach",
              "A gap in the thin south-west coverage: attributed to the shore station, not the hull.",
-             "none", exculpatory=True),
+             "none", exculpatory=True,
+             contact_id="AIS-273990777", threat=False, expect_rank=None, expect_gap="receiver_coverage"),
     Vignette("slot-collision", "Silence in a crowded anchorage",
              "Twenty-eight hulls in VHF range; slot exhaustion explains the missing reports.",
-             "none", exculpatory=True),
+             "none", exculpatory=True,
+             contact_id="AIS-341880001", threat=False, expect_rank=None, expect_gap="slot_collision"),
     Vignette("weather-deviation", "Off the corridor, down-set",
              "A manifested hull outside her buffer with the set and drift recorded beside it.",
-             "warn_master"),
+             "warn_master",
+             contact_id="AIS-341210006", threat=False, expect_rank=1),
     Vignette("cable-loiter", "Loitering over the cable route",
              "A survey hull working a box beside the Boyko Towers exclusion zone for hours.",
-             "task_patrol"),
+             "task_patrol",
+             contact_id="AIS-273991234", threat=True, expect_rank=1),
     Vignette("zone-approach", "Standing into a mine danger area",
              "A laden merchant off-corridor and heading into a declared mine danger area.",
-             "reroute_in_corridor"),
+             "reroute_in_corridor",
+             contact_id="AIS-636020117", threat=True, expect_rank=1),
     Vignette("frozen-motion", "Reporting way on from a position that never moves",
              "8 kn reported for hours from a fix that has not moved a metre. Isolated, no interference.",
-             "generate_dossier"),
+             "generate_dossier",
+             contact_id="AIS-272700808", threat=True, expect_rank=1),
 )
 
 VIGNETTE_BY_ID = {v.vid: v for v in VIGNETTES}

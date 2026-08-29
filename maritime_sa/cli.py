@@ -7,6 +7,7 @@
     python -m maritime_sa.cli sources           # what each data layer can reach
     python -m maritime_sa.cli forensic          # build + verify the incident package
     python -m maritime_sa.cli retro             # retro-validation metrics
+    python -m maritime_sa.cli retro --month     # the same over the 30-day demo month
     python -m maritime_sa.cli serve             # uvicorn on :8000
 
 ``demo`` defaults to the seeded synthetic scenario so the tool still runs
@@ -24,7 +25,7 @@ import sys
 
 from .forensic import EXPORTS
 from .pipeline import evidence_card, run_forensic, run_watch
-from .retro import run_retro
+from .retro import run_month_retro, run_retro
 from .scenario import (
     build_archive_scene,
     build_live_scene,
@@ -121,6 +122,16 @@ def _forensic(args: argparse.Namespace) -> int:
 
 
 def _retro(args: argparse.Namespace) -> int:
+    if args.month:
+        # Thirty scored days: the fourteen planted cases, and the sixteen with
+        # nothing on them that the false-alarm rate is measured against.
+        month = run_month_retro()
+        print("\n" + month.render())
+        if args.json:
+            print("\n--- JSON ---")
+            print(json.dumps(month.to_dict(), indent=2, default=str))
+        return 0 if month.ok else 1
+
     report = run_retro()
     print("\n" + report.render())
     if args.json:
@@ -243,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
 
     r = sub.add_parser("retro", help="retro-validation metrics")
     r.add_argument("--json", action="store_true")
+    r.add_argument("--month", action="store_true",
+                   help="score all 30 days of the synthetic demo month instead of the seeded window")
     r.set_defaults(func=_retro)
 
     s = sub.add_parser("serve", help="run the FastAPI app")
