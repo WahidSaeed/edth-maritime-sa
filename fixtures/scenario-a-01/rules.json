@@ -1,0 +1,5 @@
+{
+  "max_time_residual_s": 30,
+  "bearing_tolerance_deg": 8,
+  "ruleset_version": "edge-rules-v1"
+}

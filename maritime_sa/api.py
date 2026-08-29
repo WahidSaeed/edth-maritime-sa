@@ -39,6 +39,7 @@ from .scenario import (
     historical_incident,
 )
 from .webmap import interference_field_geo, scene_geo, track_geo, tracks_geo, watch_scene
+from .edge_node.api import router as edge_node_router
 
 app = FastAPI(
     title="Maritime SA -- Black Sea",
@@ -58,6 +59,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+app.include_router(edge_node_router, prefix="/api/v1")
 
 _STATE: dict[str, Any] = {}
 

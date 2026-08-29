@@ -1,0 +1,5 @@
+{
+  "runtime": "REPLAYED_MODEL_OUTPUT",
+  "provider": "manifest-pinned-replay",
+  "detections": ["eo-det-001"]
+}

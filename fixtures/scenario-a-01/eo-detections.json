@@ -1,0 +1,13 @@
+[
+  {
+    "schema_version": "1.0",
+    "detection_id": "eo-det-001",
+    "frame_id": "frame-001",
+    "observed_at": "2026-08-29T10:00:02Z",
+    "bbox_pixels": [880, 440, 80, 40],
+    "class_label": "VESSEL_LIKE",
+    "score": 0.91,
+    "source_label": "SIMULATED",
+    "runtime": "REPLAYED_MODEL_OUTPUT"
+  }
+]

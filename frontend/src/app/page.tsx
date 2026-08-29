@@ -12,6 +12,7 @@ import ForensicPanel from "@/components/ForensicPanel";
 import Legend from "@/components/Legend";
 import InterferenceProbe from "@/components/InterferenceProbe";
 import TimeScrubber from "@/components/TimeScrubber";
+import Link from "next/link";
 
 const MapView = dynamic(() => import("@/components/MapView"), { ssr: false });
 
@@ -107,6 +108,7 @@ export default function Page() {
 
         <div className="sidebar">
           <div className="modeswitch">
+            <Link href="/edge-node">Edge node</Link>
             <button
               className={mode === "watch" ? "active" : ""}
               onClick={() => setMode("watch")}

@@ -386,8 +386,30 @@ forensic packager, retro‑validation.
 
 **Simulated, seeded scenario only** — the coastal EO/thermal feed and its
 geolocation; the seeded scenario's manifest, vessel metadata and fast‑contact
-case; the Sentinel‑1 pass metadata. In live and archived mode these layers are
+case; the Sentinel-1 pass metadata. In live and archived mode these layers are
 reported unavailable rather than faked — `GET /provenance` says which.
+
+## RF/EO edge-node review
+
+The bounded operator flow is available at `/edge-node` in the frontend. It
+loads only the closed fixture catalog, replays the declared optical output,
+waits for an operator waterline confirmation, derives bearing/range, fuses RF,
+EO, and AIS evidence, and records a human decision in SQLite. Alerts are
+`STORED_ONLY`; this feature has no dispatch or tasking endpoint.
+
+Run it locally from this feature checkout:
+
+```bash
+MARITIME_EDGE_FIXTURES=fixtures MARITIME_EDGE_DB=var/edge-node.sqlite3 \
+  .venv/bin/python -m uvicorn maritime_sa.api:app --reload --port 8000
+cd frontend && npm run dev
+```
+
+The frontend proxies `/backend/api/v1/*` to FastAPI. The main endpoints are
+`GET /api/v1/scenarios`, `POST /api/v1/runs`,
+`POST /api/v1/runs/{run_id}/waterline`,
+`POST /api/v1/runs/{run_id}/decision`, and
+`POST /api/v1/runs/{run_id}/verify`.
 
 There is **no EO in a live scene**: no public feed exists for coastal EO sites
 on this coast, so `EO-FAST-01` and `EO-DRIFT-01` appear under

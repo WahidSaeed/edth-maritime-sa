@@ -1,0 +1,14 @@
+[
+  {
+    "schema_version": "1.0",
+    "event_id": "rf-event-001",
+    "observed_at": "2026-08-29T10:00:00Z",
+    "band_label": "maritime-vhf",
+    "bearing_center_deg": 90.0,
+    "bearing_half_width_deg": 8.0,
+    "confidence": 0.9,
+    "generator_version": "synthetic-rf-v1",
+    "seed": 7,
+    "source_label": "SIMULATED"
+  }
+]

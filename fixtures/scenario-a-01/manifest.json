@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "scenario_id": "scenario-a-01",
+  "display_name": "Degraded AIS with a compatible local RF/EO contact",
+  "scenario_kind": "SCENARIO_A_UNEXPLAINED_CONTACT",
+  "rf_events": {
+    "relative_path": "rf-events.json",
+    "sha256": "692a97a4d8b48f1bbc701bbb2aa28d60bc0033f6410cf4af9a6744614d2e1be6",
+    "media_type": "application/json",
+    "source_label": "SIMULATED"
+  },
+  "eo_media": {
+    "relative_path": "eo-detections.json",
+    "sha256": "36727dc264187b581f5a96e5a25c05b9b3cfe52e8c197fa068cb575df7688ce2",
+    "media_type": "application/json",
+    "source_label": "SIMULATED"
+  },
+  "camera_calibration": {
+    "relative_path": "calibration.json",
+    "sha256": "f8ac5608df4f3f479a65b40bc7848301fc39b928672dfc1fbd74445b8af139f1",
+    "media_type": "application/json",
+    "source_label": "SIMULATED"
+  },
+  "ais_context": {
+    "relative_path": "ais-context.json",
+    "sha256": "1e20e7466ec5f745909d3acb613965324fcb64c83267cc3fd19f05a5fb9a9532",
+    "media_type": "application/json",
+    "source_label": "SIMULATED"
+  },
+  "rules": {
+    "relative_path": "rules.json",
+    "sha256": "5625336ba2703d244712a69c68e9f2f90dce8e9c4399138447a172a2bb229c94",
+    "media_type": "application/json",
+    "source_label": "SIMULATED"
+  },
+  "optical_model": {
+    "model_id": "scenario-a-replay-detector",
+    "relative_path": "replay-output.json",
+    "artifact_sha256": "1f7a35aa1a5172f09255d6f19d8486bad87090f32e4d81bcaba077deeb247db0",
+    "runtime": "REPLAYED_MODEL_OUTPUT",
+    "runtime_version": "fixture-replay-v1",
+    "preprocessing_version": "none-replay-v1"
+  },
+  "reasoner_mode": "TEMPLATE_ONLY",
+  "reasoner_model_id": null,
+  "reasoner_model_digest": null,
+  "prompt_version": "edge-explainer-v1"
+}

@@ -1,0 +1,13 @@
+{
+  "camera_id": "cam-001",
+  "image_width_px": 1920,
+  "image_height_px": 1080,
+  "focal_x_px": 2640.0,
+  "focal_y_px": 2640.0,
+  "principal_x_px": 960.0,
+  "principal_y_px": 540.0,
+  "camera_bearing_deg": 90.0,
+  "camera_height_m": 18.0,
+  "bearing_uncertainty_deg": 1.5,
+  "calibration_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
