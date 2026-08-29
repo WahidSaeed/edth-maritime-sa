@@ -35,6 +35,7 @@ from .geodesy import (
 )
 from .geofence import GeofenceSet, ZoneKind
 from .ledger import LedgerTerm, TermKind
+from .weights import db as W, scale as W_scale
 from .scene import Scene
 
 
@@ -157,22 +158,25 @@ def detect_unassociated_fast_contact(
         terms = [
             LedgerTerm(
                 "no AIS, no manifest entry, closing on a protected asset",
-                9.0,
+                W("FAST_CONTACT_UNCOOPERATIVE_CLOSING"),
                 TermKind.INCRIMINATING,
                 {"range_nm": round(rng_nm, 2), "closing_sog_kn": round(c.last_sog_kn, 1)},
+                key="FAST_CONTACT_UNCOOPERATIVE_CLOSING",
             )
         ]
         if wake:
             terms.append(
                 LedgerTerm(
                     "wake signature large relative to hull (low-freeboard fast craft)",
-                    6.0,
+                    W("WAKE_SIGNATURE_LOW_FREEBOARD"),
                     TermKind.INCRIMINATING,
                     {"eo_track": eo.track_id if eo else None},
+                    key="WAKE_SIGNATURE_LOW_FREEBOARD",
                 )
             )
         if c.night:
-            terms.append(LedgerTerm("night approach", 3.0, TermKind.INCRIMINATING, {}))
+            terms.append(LedgerTerm("night approach", W("NIGHT_APPROACH"), TermKind.INCRIMINATING, {},
+                                    key="NIGHT_APPROACH"))
         if c.visibility < 0.5:
             terms.append(
                 LedgerTerm(
@@ -180,6 +184,7 @@ def detect_unassociated_fast_contact(
                     0.0,
                     TermKind.OBSERVATION,
                     {},
+                    key="SENSOR_VISIBILITY_DEGRADED",
                 )
             )
         consequence = "loaded merchant with crew alongside a berth" if asset.laden and asset.crew else asset.kind
@@ -230,9 +235,13 @@ def detect_corridor_deviation(
         terms = [
             LedgerTerm(
                 f"manifested transit {dev:.1f} nm outside the declared corridor buffer",
-                4.0 + min(6.0, dev),
+                min(
+                    W_scale("CORRIDOR_DEVIATION", "cap"),
+                    W_scale("CORRIDOR_DEVIATION", "base") + W_scale("CORRIDOR_DEVIATION", "per_nm") * dev,
+                ),
                 TermKind.INCRIMINATING,
                 {"deviation_nm": round(dev, 2), "corridor_id": corr.corridor_id},
+                key="CORRIDOR_DEVIATION",
             )
         ]
         action = ActionClass.WARN_MASTER
@@ -250,9 +259,10 @@ def detect_corridor_deviation(
                 terms.append(
                     LedgerTerm(
                         f"heading toward {zone.kind.value} zone {zone.name or zone.zone_id} ({zrng:.1f} nm)",
-                        7.0,
+                        W("HEADING_TOWARD_HAZARD_ZONE"),
                         TermKind.INCRIMINATING,
                         {"zone": zone.to_dict(), "range_nm": round(zrng, 2)},
+                        key="HEADING_TOWARD_HAZARD_ZONE",
                     )
                 )
         # crew/laden -> consequence class
@@ -324,6 +334,7 @@ def detect_drifting_object(scene: Scene) -> list[Indicator]:
                     "predicted_drift_kn": round(pred.rate_kn, 2),
                     "predicted_set_deg": round(pred.set_deg, 1),
                 },
+                key="DRIFT_MATCHES_ENVIRONMENT",
             )
         ]
         out.append(
@@ -386,13 +397,16 @@ def detect_loiter(
         terms = [
             LedgerTerm(
                 f"loitering {window_s / 3600:.1f} h near {loc}: {path:.1f} nm path, {net:.1f} nm net",
-                6.0,
+                W("LOITER_NEAR_SENSITIVE"),
                 TermKind.INCRIMINATING,
                 {"path_nm": round(path, 1), "net_nm": round(net, 2), "location": loc},
+                key="LOITER_NEAR_SENSITIVE",
             )
         ]
         if not c.is_cooperative:
-            terms.append(LedgerTerm("no manifest entry for a vessel loitering here", 3.0, TermKind.INCRIMINATING, {}))
+            terms.append(LedgerTerm("no manifest entry for a vessel loitering here",
+                                    W("LOITER_UNCOOPERATIVE"), TermKind.INCRIMINATING, {},
+                                    key="LOITER_UNCOOPERATIVE"))
         out.append(
             Indicator(
                 kind="loiter",
@@ -439,9 +453,10 @@ def detect_sts(
             terms = [
                 LedgerTerm(
                     f"two tracks within {max_separation_m:.0f} m, matched near-zero speed, {overlap / 60:.0f} min, outside any anchorage",
-                    8.0,
+                    W("STS_OUTSIDE_ANCHORAGE"),
                     TermKind.INCRIMINATING,
                     {"duration_s": round(overlap, 1), "pos": [mid.lat, mid.lon]},
+                    key="STS_OUTSIDE_ANCHORAGE",
                 )
             ]
             out.append(
@@ -493,13 +508,16 @@ def detect_gap_then_reappear(
             terms = [
                 LedgerTerm(
                     f"AIS gap {g.duration_s / 3600:.0f} h; round trip to {plausible_port} is geometrically plausible; reappeared near start",
-                    7.0,
+                    W("GAP_THEN_REAPPEAR_OCCUPIED_PORT"),
                     TermKind.INCRIMINATING,
                     {"gap": g.to_dict(), "occupied_port": plausible_port},
+                    key="GAP_THEN_REAPPEAR_OCCUPIED_PORT",
                 )
             ]
             if g.classification.value == "unexplained":
-                terms.append(LedgerTerm("the gap is otherwise unexplained", 3.0, TermKind.INCRIMINATING, {}))
+                terms.append(LedgerTerm("the gap is otherwise unexplained",
+                                        W("GAP_THEN_REAPPEAR_UNEXPLAINED"), TermKind.INCRIMINATING, {},
+                                        key="GAP_THEN_REAPPEAR_UNEXPLAINED"))
             out.append(
                 Indicator(
                     kind="gap_then_reappear",

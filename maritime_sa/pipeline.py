@@ -15,7 +15,7 @@ from .detectors import ActionClass, Indicator, run_all
 from .eo import Camera, EoTrack
 from .forensic import ForensicPackage, Incident, Sentinel1Pass, build_forensic_package
 from .geodesy import LatLon, haversine_m, m_to_nm
-from .ledger import EvidenceLedger, LedgerTerm, TermKind
+from .ledger import EvidenceLedger, LedgerTerm, RejectedHypothesis, TermKind
 from .prioritisation import PrioritisationResult, prioritise
 from .scene import Scene
 from .spoofing import GnssAssessment, assess_gnss
@@ -249,7 +249,11 @@ def run_watch(scene: Scene, feed: AisFeed | None = None) -> WatchResult:
     for ind in indicators:
         if ind.kind.startswith("gnss_"):
             extra_terms.pop(ind.contact_id, None)
-    result = prioritise(scene, indicators, extra_terms=extra_terms)
+    # Rejections ride separately from terms: they are not double-counted when a
+    # gnss indicator already carries the terms, and a contact still owes its
+    # considered-and-rejected list either way.
+    extra_rejected = {cid: list(a.rejected) for cid, a in gnss.items()}
+    result = prioritise(scene, indicators, extra_terms=extra_terms, extra_rejected=extra_rejected)
     return WatchResult(scene=scene, indicators=indicators, gnss=gnss, prioritisation=result)
 
 
@@ -301,7 +305,13 @@ def evidence_card(result: WatchResult, contact_id: str) -> str:
         for t in qitem.ledger["terms"]:
             led.add(LedgerTerm(t["name"], t["delta_db"], TermKind(t["kind"]),
                                t.get("provenance", {}), t.get("jam_immune", False),
-                               t.get("requires_interference", False)))
+                               t.get("requires_interference", False), t.get("key")))
+        # The considered-and-rejected list is half the card. Rebuilding only
+        # the terms would print the prosecution case on its own.
+        led.extend_rejected([
+            RejectedHypothesis(r["hypothesis"], r["rejected_because"], r.get("provenance", {}))
+            for r in qitem.ledger.get("considered_and_rejected", [])
+        ])
         lines.append(led.render_table(interference_present=qitem.interference_present))
         lines.append("-" * 64)
         lines.append(f"QUEUE: rank {qitem.rank}  priority {qitem.priority:.3f}  "

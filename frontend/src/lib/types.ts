@@ -7,11 +7,37 @@ export type ContactStatus = "queue" | "monitoring" | "suppressed" | "none";
 
 export interface LedgerTerm {
   name: string;
+  /** Key into evidence_weights.yaml. Null for a term whose dB is computed. */
+  key: string | null;
+  /** Correlated-term family, if this key belongs to one. */
+  family: string | null;
   delta_db: number;
   kind: "incriminating" | "exculpatory" | "observation";
   jam_immune: boolean;
   requires_interference: boolean;
   provenance: Record<string, unknown>;
+}
+
+/** An innocent (or accusatory) explanation that was tested and did not hold. */
+export interface RejectedHypothesis {
+  hypothesis: string;
+  rejected_because: string;
+  provenance: Record<string, unknown>;
+}
+
+/**
+ * One correlated family's contribution, before and after its cap. Rendered
+ * whenever `clamped` is true: a discount that shrank between the term list and
+ * the total has to be visible, or the table does not add up on screen.
+ */
+export interface FamilyCap {
+  family: string;
+  keys: string[];
+  raw_db: number;
+  applied_db: number;
+  cap: number;
+  clamped: boolean;
+  why: string;
 }
 
 export interface Ledger {
@@ -23,6 +49,11 @@ export interface Ledger {
   posterior_db: number;
   probability: number;
   contra_evidence: { name: string; delta_db: number }[];
+  considered_and_rejected: RejectedHypothesis[];
+  family_caps: FamilyCap[];
+  /** Which weight set produced these numbers. */
+  weights_version: string;
+  weights_hash: string;
 }
 
 export interface QueueItem {

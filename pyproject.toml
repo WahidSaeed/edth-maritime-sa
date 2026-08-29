@@ -12,6 +12,9 @@ dependencies = [
     "numpy>=1.26",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
+    # evidence_weights.yaml is read at import time by maritime_sa.weights, so
+    # this is a core dependency, not a connector extra.
+    "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
@@ -27,6 +30,11 @@ maritime-sa = "maritime_sa.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["maritime_sa*"]
+
+[tool.setuptools.package-data]
+# The weight table ships with the package: its sha256 is stamped onto every
+# verdict, so an installed copy must carry the same file the hash names.
+maritime_sa = ["evidence_weights.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

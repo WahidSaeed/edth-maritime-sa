@@ -21,7 +21,8 @@ from typing import Any
 
 from .ais import AisFeed, AisPositionReport, AisStaticReport
 from .geodesy import LatLon, angular_diff_deg, haversine_m, m_to_nm, velocity_from_positions
-from .ledger import LedgerTerm, TermKind
+from .ledger import LedgerTerm, RejectedHypothesis, TermKind
+from .weights import db as W, scale as W_scale
 
 # A gap longer than this (seconds) is worth classifying. Class-A underway
 # reporting is 2-10 s; terrestrial reception in the NW Black Sea is patchy, so
@@ -73,6 +74,50 @@ class Gap:
             return 0.0
         return m_to_nm(haversine_m(self.start_pos, self.end_pos)) / (self.duration_s / 3600.0)
 
+    def rejected_hypotheses(self) -> list[RejectedHypothesis]:
+        """The innocent explanations for this silence that were tested and failed.
+
+        Only meaningful for an UNEXPLAINED gap -- that is the one classification
+        that accuses, and so the one that owes an account of what it ruled out.
+        The figures come from the same probes the classifier decided on.
+        """
+
+        if self.classification is not GapClass.UNEXPLAINED:
+            return []
+
+        prov = self.provenance
+        mins = self.duration_s / 60.0
+        out: list[RejectedHypothesis] = []
+
+        if prov.get("manifest_fn_available"):
+            out.append(
+                RejectedHypothesis(
+                    "the silence was declared defensive silence by a manifested transit",
+                    f"MMSI {self.mmsi} has no active manifest row covering this window",
+                    {"gap_minutes": round(mins, 1)},
+                )
+            )
+        if prov.get("coverage_fn_available"):
+            out.append(
+                RejectedHypothesis(
+                    "the silence was a terrestrial receiver-coverage hole",
+                    f"P(poor coverage) {prov.get('coverage_poor_prob', 0.0):.2f} (< 0.60 threshold) and "
+                    f"{prov.get('fraction_other_tracks_silent', 0.0):.0%} of nearby tracks were silent "
+                    "in the same window (< 50%)",
+                    {k: prov.get(k) for k in ("coverage_poor_prob", "fraction_other_tracks_silent")},
+                )
+            )
+        if prov.get("density_fn_available"):
+            out.append(
+                RejectedHypothesis(
+                    "the silence was VHF slot collision in dense traffic",
+                    f"{prov.get('nearby_track_count', 0)} vessels within range during the gap "
+                    "(< 25 needed for slot exhaustion)",
+                    {"nearby_track_count": prov.get("nearby_track_count")},
+                )
+            )
+        return out
+
     def ledger_term(self) -> LedgerTerm:
         """Turn the gap into an evidence-ledger term (build plan Section 4F)."""
 
@@ -86,20 +131,34 @@ class Gap:
         if self.classification is GapClass.UNEXPLAINED:
             # Scale with duration but cap: a long unexplained silence entering
             # the approach is the build plan's "+8 dB" example.
-            db = min(10.0, 3.0 + self.duration_s / (20 * 60))
+            db = min(
+                W_scale("GAP_UNEXPLAINED", "cap"),
+                W_scale("GAP_UNEXPLAINED", "base")
+                + (self.duration_s / 60.0) / W_scale("GAP_UNEXPLAINED", "minutes_per_db"),
+            )
             return LedgerTerm(
                 f"unexplained AIS silence ({self.duration_s / 60:.0f} min)",
                 round(db, 1),
                 TermKind.INCRIMINATING,
                 prov,
+                key="GAP_UNEXPLAINED",
             )
         discounts = {
-            GapClass.RECEIVER_COVERAGE: (-3.0, "gap attributed to terrestrial receiver coverage"),
-            GapClass.SLOT_COLLISION: (-2.0, "gap attributed to VHF slot collision in dense traffic"),
-            GapClass.DEFENSIVE_SILENCE: (-12.0, "manifested transit going dark defensively (expected here)"),
+            GapClass.RECEIVER_COVERAGE: ("GAP_COVERAGE", "gap attributed to terrestrial receiver coverage"),
+            GapClass.SLOT_COLLISION: ("GAP_SLOT_COLLISION", "gap attributed to VHF slot collision in dense traffic"),
+            GapClass.DEFENSIVE_SILENCE: (
+                "GAP_DEFENSIVE_SILENCE_MANIFESTED",
+                "manifested transit going dark defensively (expected here)",
+            ),
         }
-        db, label = discounts[self.classification]
-        return LedgerTerm(f"{label} ({self.duration_s / 60:.0f} min)", db, TermKind.EXCULPATORY, prov)
+        key, label = discounts[self.classification]
+        return LedgerTerm(
+            f"{label} ({self.duration_s / 60:.0f} min)",
+            W(key),
+            TermKind.EXCULPATORY,
+            prov,
+            key=key,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -273,14 +332,38 @@ class TrackEngine:
         b: TrackPoint,
         all_tracks: dict[int, Track],
     ) -> tuple[GapClass, str, dict[str, Any]]:
+        """Attribute one silence to a cause, recording every test either way.
+
+        The decision order below is the build plan's and does not change. What
+        changed is that all four probes run before any of them returns: a
+        rationale that only carries the test that fired cannot say what was
+        considered and rejected, and "considered and rejected" is the half of
+        the evidence card that keeps it honest.
+        """
+
         mid_t = 0.5 * (a.t + b.t)
         mid_pos = LatLon(0.5 * (a.pos.lat + b.pos.lat), 0.5 * (a.pos.lon + b.pos.lon))
-        prov: dict[str, Any] = {"probe_t": mid_t, "probe_pos": [mid_pos.lat, mid_pos.lon]}
+
+        manifested = bool(self.manifest_silence_fn and self.manifest_silence_fn(mmsi, mid_t, mid_pos))
+        cov = self.coverage_fn(mid_pos, mid_t) if self.coverage_fn else 0.0
+        others_silent = self._fraction_silent(mmsi, a.t, b.t, all_tracks)
+        density = self.density_fn(mid_pos, mid_t, mmsi) if self.density_fn else 0
+
+        prov: dict[str, Any] = {
+            "probe_t": mid_t,
+            "probe_pos": [mid_pos.lat, mid_pos.lon],
+            "manifested": manifested,
+            "coverage_poor_prob": round(cov, 2),
+            "fraction_other_tracks_silent": round(others_silent, 2),
+            "nearby_track_count": density,
+            "coverage_fn_available": self.coverage_fn is not None,
+            "density_fn_available": self.density_fn is not None,
+            "manifest_fn_available": self.manifest_silence_fn is not None,
+        }
 
         # 1. Defensive silence by a manifested ship. Checked first: build plan
         #    Section 0 says this is the *normal* case in the Odesa approach.
-        if self.manifest_silence_fn and self.manifest_silence_fn(mmsi, mid_t, mid_pos):
-            prov["manifested"] = True
+        if manifested:
             return (
                 GapClass.DEFENSIVE_SILENCE,
                 "MMSI is on the declared transit manifest; going dark in the corridor is expected here",
@@ -289,10 +372,6 @@ class TrackEngine:
 
         # 2. Receiver-coverage: known-poor coverage, or a fleet-wide dropout at
         #    the same time (many other tracks also silent -> not this hull).
-        cov = self.coverage_fn(mid_pos, mid_t) if self.coverage_fn else 0.0
-        others_silent = self._fraction_silent(mmsi, a.t, b.t, all_tracks)
-        prov["coverage_poor_prob"] = round(cov, 2)
-        prov["fraction_other_tracks_silent"] = round(others_silent, 2)
         if cov >= 0.6 or others_silent >= 0.5:
             return (
                 GapClass.RECEIVER_COVERAGE,
@@ -301,10 +380,6 @@ class TrackEngine:
             )
 
         # 3. Slot collision: dense traffic during the gap starves VHF slots.
-        density = 0
-        if self.density_fn:
-            density = self.density_fn(mid_pos, mid_t, mmsi)
-        prov["nearby_track_count"] = density
         if density >= 25:
             return (
                 GapClass.SLOT_COLLISION,

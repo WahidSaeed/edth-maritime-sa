@@ -25,7 +25,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .detectors import ACTION_COST, ACTION_LEAD_S, ActionClass, Indicator
-from .ledger import EvidenceLedger, LedgerTerm, TermKind, db_to_prob
+from .ledger import EvidenceLedger, LedgerTerm, RejectedHypothesis, TermKind, db_to_prob
+from .weights import db as W
 from .scene import Scene
 
 # Consequence multipliers, in "people and hulls" language (Section 4E).
@@ -154,10 +155,12 @@ def prioritise(
     indicators: list[Indicator],
     *,
     extra_terms: dict[str, list[LedgerTerm]] | None = None,
+    extra_rejected: dict[str, list[RejectedHypothesis]] | None = None,
 ) -> PrioritisationResult:
     """Fuse indicators per contact and produce the ranked dispatch queue."""
 
     extra_terms = extra_terms or {}
+    extra_rejected = extra_rejected or {}
     by_contact: dict[str, list[Indicator]] = {}
     for ind in indicators:
         by_contact.setdefault(ind.contact_id, []).append(ind)
@@ -180,15 +183,32 @@ def prioritise(
         if contact is not None and contact.track is not None:
             for g in contact.track.gaps:
                 ledger.add(g.ledger_term())
+                # The gap classifier's rejected explanations, with the probe
+                # values that rejected them.
+                ledger.extend_rejected(g.rejected_hypotheses())
         ledger.extend(extra_terms.get(cid, []))
+        # Whatever the spoof/jam discriminator considered and ruled out.
+        ledger.extend_rejected(extra_rejected.get(cid, []))
         if contact is not None and contact.manifest is not None:
             mm = contact.manifest
-            db = -12.0 if mm.transit.master_contactable else -8.0
+            key = (
+                "MANIFEST_TRANSIT_MASTER_CONTACTABLE"
+                if mm.transit.master_contactable
+                else "MANIFEST_TRANSIT_DECLARED"
+            )
             ledger.exculpatory(
                 f"declared transit {mm.transit.transit_id}"
                 + (", master contactable" if mm.transit.master_contactable else ""),
-                db,
+                W(key),
+                key=key,
                 matched_on=mm.matched_on,
+            )
+        elif contact is not None:
+            ledger.reject(
+                "the contact is a declared, cooperative transit",
+                "no row in the transit manifest matches this contact "
+                "(uncorroborated, which is not the same as hostile)",
+                contact_id=cid,
             )
 
         p_threat = ledger.probability(interference_present=interference_present)

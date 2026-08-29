@@ -37,6 +37,8 @@ Two modes over one data model:
 |---|---|
 | Dark ≠ suspicious; the cooperative source is the **declared manifest**, not AIS | `manifest.py`, `tracks.py` gap classification |
 | Every score is a sum of **separable log‑likelihood ratios in decibans**, each pointing back to a raw record, with a home for exculpatory evidence | `ledger.py` |
+| Weights are **data, not code**: one reviewable file, its sha256 stamped on every verdict, correlated terms grouped into **families capped before the posterior** | `weights.py`, `evidence_weights.yaml` |
+| An accusation must show **what it ruled out** — serialising a one‑sided case raises | `ledger.py` `considered_and_rejected`, `forensic.py` |
 | Four‑way **gap classification**: receiver‑coverage / slot‑collision / defensive‑silence / unexplained — only the last is an indicator | `tracks.py` |
 | **Spoofing vs ambient jamming** discriminator: causal jam/spoof table, neighbourhood binomial LLR, synthetic‑track fingerprints, range‑free bearing‑rate test | `spoofing.py`, `interference.py` |
 | Offline identity validation (IMO check digit, MMSI structure/MID) — jamming‑immune | `identity.py` |
@@ -300,6 +302,64 @@ each is converted in exactly one place and unit‑tested:
 - **AIS "no data" sentinels are in‑band.** SOG 102.3, COG 360, heading 511,
   ROT ±128 all mean *absent*, and reach the kinematics as real values if
   passed straight through.
+
+### Two ways the ledger was overconfident
+
+Both were found by moving every dB constant into `evidence_weights.yaml` and
+asking which of them are actually independent draws. Summing log‑likelihood
+ratios assumes conditional independence; these two groups plainly are not, and
+each correlated group is now clamped to a family cap *before* it enters the
+posterior.
+
+- **Three readings of one regional denial.** The ambient interference field
+  (−7 dB), the neighbourhood agreeing that peers are degrading together (up to
+  −20 dB) and the transponder confessing EPFS trouble (−5 dB) are three views
+  of the same jamming. Summed uncapped they put the seeded jamming cluster at
+  **−44.8 dB**; capped at −14 they sit at −26.8 dB. Still exculpated, still
+  routed to monitoring at P=0.00 — but the exculpatory direction is the
+  dangerous one, because that is the arithmetic that talks you out of a real
+  spoofer sitting inside a jammed cell.
+- **One silence charged twice.** The gap classifier's `unexplained` term and
+  the gap‑then‑reappear detector were both scoring the same stretch of
+  silence: the shadow‑fleet tanker went from **+15.2 to +12.2 dB**.
+
+Every clamp is rendered — as its own row in the evidence card and the ledger
+table, with the reason. A discount that shrinks silently between the term list
+and the total is what destroys a witness.
+
+### The synthetic‑motion tests fire on ordinary harbour traffic
+
+Calibrated against real Marine Cadastre AIS, not tuned. The three
+synthetic‑track fingerprints (jitter autocorrelation, LSB grid‑quantisation,
+too‑perfect kinematics) only mean anything for a vessel that is **underway**
+(SOG ≥ 2 kn *and* moved ≥ 300 m) and observed on a **high‑rate feed** (≤ 20 s
+between fixes):
+
+- a moored ship legitimately has near‑zero jitter — it is not moving, so the
+  residuals are receiver noise about a fixed point;
+- a decimated feed makes a clean straight autopilot leg look "too regular",
+  because reported and differenced SOG/COG agree to the rounding once you
+  sample them a minute apart.
+
+Without the guards roughly **a third of normal harbour traffic** reads as
+spoofed. A guard that trips reports *not applicable* and writes a line into
+`limits` — never *clean*. An untestable hull is not an exonerated one.
+
+The guards then have to not swallow the one case they look like: a hull
+**reporting 12 kn from a position that has not moved**. That is not an
+untestable track, it is a contradiction, and it is now scored directly as
+`REPORTED_MOTION_FROZEN` before the guards run. Two constraints keep it off
+ordinary traffic — the *reported* speed must itself be underway (a vessel
+swinging at anchor reports a few tenths of a knot, which integrates to
+hundreds of metres it never meant to travel), and the window must be
+contiguous (measuring across a 50‑hour AIS gap measures the gap, which the gap
+classifier already scores). Both of those were false positives caught on the
+seeded scenario before this shipped.
+
+It is a jamming‑*caused* class, so the causal table lets the ambient field and
+the neighbourhood exculpate it — which is the whole discriminator in one
+result: the same frozen position is a spoofer when it is alone and a jamming
+victim when 13 of its 18 neighbours show it too.
 
 ### One methodology bug caught in review
 

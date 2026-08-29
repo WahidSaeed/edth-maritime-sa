@@ -99,10 +99,24 @@ Ingest → tracks → fusion → ledger → queue, assembled in `pipeline.run_wa
 - **`ledger.py`** — every score is a sum of separable log-likelihood ratios in
   decibans, each with `provenance` back to a raw record. Exculpatory evidence is
   a negative term; `TermKind.OBSERVATION` carries 0 dB and exists for the report.
-  Never replace this with a weighted flag sum or a fitted model.
+  Never replace this with a weighted flag sum or a fitted model. Terms also
+  carry a `key` into the weight table and a `RejectedHypothesis` list; see the
+  two entries below.
+- **`weights.py` + `evidence_weights.yaml`** — every dB constant, out of the
+  call sites and into one reviewable file whose sha256 is stamped on every
+  ledger, card and forensic package. Correlated keys are grouped into
+  *families* whose summed contribution is clamped to a cap **before** it enters
+  the posterior, because summing LLRs assumes independence and several of ours
+  are readings of one underlying fact. A term with an unknown key raises rather
+  than scoring 0 dB. Set `MARITIME_EVIDENCE_WEIGHTS` to score against a
+  different table; the hash follows the file, which is the point.
 - **`prioritisation.py`** — deadline scheduling with a feasibility gate, a
   restraint term, and an explicit abstain class.
 - **`forensic.py`** — signed decomposable package, four export shapes.
+  `to_dict()` raises `EmptyEvidenceError` unless the package carries a
+  statement of limits and either contra-evidence or a considered-and-rejected
+  hypothesis. `_victim_rejections` builds the latter only from alternatives the
+  held data actually tested.
 - **`api.py`** — FastAPI. Scenes are built lazily and cached (LRU of 8, requested
   instants bucketed to 60 s) because a build + pipeline run costs ~0.9 s.
 - **`webmap.py`** — the only place `Scene`/`WatchResult` becomes GeoJSON for the
@@ -115,10 +129,39 @@ holds every MapLibre layer definition and the size/colour expressions;
 
 ## Invariants that are easy to break
 
+`tests/test_boundaries.py` enforces the first four of these by walking the AST
+and by round-tripping the schemas. If you are about to argue with one of them,
+read that file first — the failure message says what the rule is protecting.
+
 - **No ML, no engagement, no intent.** Rule-based and simple statistics only. The
   system classifies and prioritises; every recommendation names a protective
   action. Do not add firing solutions, cueing outside the protective
   `ActionClass` set, or intent assertions.
+- **Only `sources/` may reach the network.** That boundary is what lets the
+  seeded scenario, the pipeline and the whole suite run with no key and no
+  connectivity.
+- **An accusation must show what it ruled out.** A ledger carrying positive
+  evidence refuses to serialise with an empty `considered_and_rejected`, and a
+  rejection must carry the *number* that killed the hypothesis, not just its
+  name. Populate them from tests you actually ran: `Gap.rejected_hypotheses()`
+  and `GnssAssessment.rejected`. A test that could not run belongs in `limits`
+  instead — an untestable hull is not an exonerated one.
+- **Correlated terms are capped, and the cap is rendered.** The clamp appears
+  as its own row in the card and the ledger table, because a discount that
+  shrank silently between the term list and the total is what destroys a
+  witness.
+- **Synthetic-motion tests only apply to a hull that is underway on a
+  high-rate feed** (`UNDERWAY_MIN_SOG_KN`, `UNDERWAY_MIN_DISPLACEMENT_M`,
+  `HIGH_RATE_MAX_MEDIAN_DT_S` in `spoofing.py`). A moored ship legitimately has
+  near-zero jitter and a decimated feed makes a clean autopilot leg look too
+  regular; without the guards roughly a third of ordinary harbour traffic reads
+  as spoofed. A guard that trips routes to *not applicable*, never to *clean*.
+  The one contradiction the guards must not swallow — reporting an underway
+  speed from a position that has not moved — is scored directly as
+  `REPORTED_MOTION_FROZEN`, before the guards run.
+- **Kinematic checks never straddle an AIS gap.** `_contiguous_run` trims to the
+  observed stretch; measuring first-to-last across a silence measures the
+  silence, which the gap classifier already scores.
 - **A degraded layer is never backfilled with synthetic data.** A real scene with
   AIS down reports zero contacts and says why in `Provenance` / `GET /provenance`.
   "Absence of evidence" is the named failure mode — a thin real picture must never

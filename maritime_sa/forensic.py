@@ -24,7 +24,8 @@ from typing import Any
 
 from .detectors import Indicator, run_all
 from .geodesy import LatLon, haversine_m, m_to_nm
-from .ledger import EvidenceLedger
+from .ledger import EmptyEvidenceError, EvidenceLedger, RejectedHypothesis
+from .weights import weights
 from .scene import Scene
 
 
@@ -75,6 +76,7 @@ class ForensicPackage:
     indicator_timeline: list[dict[str, Any]]
     evidence_ledger: dict[str, Any] | None
     contra_evidence: list[dict[str, Any]]
+    considered_and_rejected: list[dict[str, Any]]
     limits: list[str]
     raw_evidence_hashes: dict[str, str]
     signature: str = ""
@@ -91,6 +93,22 @@ class ForensicPackage:
         return digest == _sha256(self.to_dict(include_signature=False))
 
     def to_dict(self, *, include_signature: bool = True) -> dict[str, Any]:
+        # The package is the document a loss adjuster, a sanctions desk or a
+        # prosecutor reads. Both of these are required, non-empty, and the
+        # serialiser refuses rather than emitting a one-sided case: a package
+        # with no contra-evidence and no statement of limits is the shape a
+        # reader is most likely to over-trust.
+        if not self.contra_evidence and not self.considered_and_rejected:
+            raise EmptyEvidenceError(
+                f"forensic package for {self.incident.incident_id} carries neither "
+                "contra-evidence nor considered-and-rejected hypotheses"
+            )
+        if not self.limits:
+            raise EmptyEvidenceError(
+                f"forensic package for {self.incident.incident_id} states no limits; "
+                "every package must say what it could not determine"
+            )
+
         d: dict[str, Any] = {
             "incident": {
                 "incident_id": self.incident.incident_id,
@@ -112,8 +130,13 @@ class ForensicPackage:
             "indicator_timeline": self.indicator_timeline,
             "evidence_ledger": self.evidence_ledger,
             "contra_evidence": self.contra_evidence,
+            "considered_and_rejected": self.considered_and_rejected,
             "limits": self.limits,
             "raw_evidence_hashes": self.raw_evidence_hashes,
+            # Which weight set produced the numbers above. Lets a reader six
+            # months from now tell "the evidence changed" from "we retuned".
+            "weights_version": weights().version,
+            "weights_hash": weights().sha256,
         }
         if include_signature:
             d["signature"] = self.signature
@@ -143,6 +166,7 @@ def export_underwriter(pkg: ForensicPackage) -> dict[str, Any]:
         },
         "attribution_confidence": pkg.evidence_ledger,
         "contra_evidence": pkg.contra_evidence,
+        "considered_and_rejected": pkg.considered_and_rejected,
         "limits": pkg.limits,
         "evidence_integrity": {"hashes": pkg.raw_evidence_hashes, "signature": pkg.signature},
     }
@@ -161,6 +185,7 @@ def export_imo_flag_state(pkg: ForensicPackage) -> dict[str, Any]:
             "navtex": pkg.navtex_in_force,
         },
         "observations_inferences_hypotheses": pkg.indicator_timeline,
+        "hypotheses_considered_and_rejected": pkg.considered_and_rejected,
         "undetermined": pkg.limits,
         "signature": pkg.signature,
     }
@@ -183,6 +208,7 @@ def export_sanctions_dossier(pkg: ForensicPackage) -> dict[str, Any]:
             if c.get("posterior_db", -99) > 0
         ],
         "pattern_evidence": pkg.indicator_timeline,
+        "alternative_explanations_tested": pkg.considered_and_rejected,
         "provenance_hashes": pkg.raw_evidence_hashes,
         "signature": pkg.signature,
     }
@@ -200,6 +226,7 @@ def export_prosecutor_bundle(pkg: ForensicPackage) -> dict[str, Any]:
         },
         "full_record": pkg.to_dict(),
         "explicit_contra_evidence": pkg.contra_evidence,
+        "considered_and_rejected": pkg.considered_and_rejected,
         "statement_of_limits": pkg.limits,
     }
 
@@ -333,14 +360,17 @@ def build_forensic_package(
     # victim-focused ledger + contra-evidence section
     victim_ledger = None
     contra: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
     if incident.victim_mmsi is not None:
         vled = EvidenceLedger(contact_id=str(incident.victim_mmsi), hypothesis="victim vessel was attacked (not a mechanical/self-inflicted loss)")
         for ind in indicators:
             vc = scene.contact(ind.contact_id)
             if vc and vc.mmsi == incident.victim_mmsi:
                 vled.extend(ind.terms)
+        vled.extend_rejected(_victim_rejections(scene, incident))
         victim_ledger = vled.to_dict()
         contra = victim_ledger["contra_evidence"]
+        rejected = victim_ledger["considered_and_rejected"]
 
     # statement of limits -- everything the system could not determine
     limits = _limits(scene, incident, stills, s1, isample)
@@ -358,6 +388,7 @@ def build_forensic_package(
         indicator_timeline=timeline,
         evidence_ledger=victim_ledger,
         contra_evidence=contra,
+        considered_and_rejected=rejected,
         limits=limits,
         raw_evidence_hashes=raw_hashes,
     ).sign()
@@ -371,6 +402,46 @@ def build_forensic_package(
         }
     )
     return pkg
+
+
+def _victim_rejections(scene, incident) -> list[RejectedHypothesis]:
+    """Innocent explanations for the loss that the held data actually rules out.
+
+    Only what was tested goes in here. An alternative the system had no data to
+    examine belongs in the statement of limits instead -- writing it as
+    "considered and rejected" would claim an examination that never happened.
+    """
+
+    out: list[RejectedHypothesis] = []
+
+    zones = scene.geofences.zones_containing(incident.pos, incident.t)
+    hazard = [z for z in zones if z.kind.value in ("mine_danger", "hazard")]
+    if hazard:
+        out.append(
+            RejectedHypothesis(
+                "the loss was unrelated to any declared hazard",
+                "the incident position lies inside "
+                + ", ".join(z.name or z.zone_id for z in hazard)
+                + ", in force at the time",
+                {"zones": [z.to_dict() for z in hazard]},
+            )
+        )
+    elif scene.geofences.navtex_in_force(incident.t):
+        out.append(
+            RejectedHypothesis(
+                "the vessel struck a hazard inside a declared danger area",
+                f"{len(scene.geofences.navtex_in_force(incident.t))} NAVTEX zone(s) were in force "
+                "at the incident time and none contains the incident position",
+                {"incident_pos": [incident.pos.lat, incident.pos.lon]},
+            )
+        )
+
+    track = scene.tracks.get(incident.victim_mmsi) if incident.victim_mmsi is not None else None
+    if track is not None:
+        for g in track.gaps:
+            out.extend(g.rejected_hypotheses())
+
+    return out
 
 
 def _limits(scene, incident, stills, s1, isample) -> list[str]:

@@ -1,0 +1,168 @@
+# Evidence weights -- every log-likelihood-ratio constant in the system, in
+# decibans. Build plan Section 4F.
+#
+# Two reasons this file exists rather than the numbers living inline:
+#
+#   1. The sha256 of this file is stamped onto every ledger, every evidence
+#      card and every forensic package (``weights_hash``). A verdict quoted
+#      six months from now names the exact weight set that produced it, so a
+#      reviewer can tell "the evidence changed" from "we retuned the model".
+#
+#   2. Families. Summing LLRs assumes the terms are conditionally
+#      independent. Several of ours are plainly not -- lag-1 jitter
+#      autocorrelation and LSB grid-quantisation are two fingerprints of the
+#      same track generator, and a manifested ship's declared transit is the
+#      same fact as its gap being classified defensive silence. Each family's
+#      summed contribution is clamped to its cap *before* it enters the
+#      posterior. Uncapped double-counting is how these systems become
+#      confidently wrong.
+#
+# These are illustrative starting values. Calibrate against ``maritime-sa
+# retro`` -- they are not tuned parameters of a fitted model, and nothing in
+# the code learns them.
+
+version: "0.2.0"
+
+prior:
+  # Base rate: most contacts in the corridor are benign merchant traffic.
+  BASE_RATE_THREAT: 0.05
+
+incriminating:
+  # -- identity (jam-immune: GNSS denial cannot forge these) ---------------
+  INVALID_IDENTITY_FIELD: 15
+  DUPLICATE_MMSI_SIMULTANEOUS: 18
+  DUPLICATE_IDENTITY_SECOND_MMSI: 16
+  IDENTITY_CHURN_HIGH: 9
+
+  # -- physical contradiction (jam-immune) --------------------------------
+  CAMERA_CONTRADICTION: 12
+
+  # -- self-consistency: what the hull reports against what it did --------
+  # A jamming-CAUSED class (a jammed receiver freezes just as readily as a
+  # spoofer does), so the causal table lets the ambient field and the
+  # neighbourhood exculpate it. That is the discrimination: the same frozen
+  # position is a spoofer when isolated and a jamming victim when 13 of its
+  # 18 neighbours show it too.
+  REPORTED_MOTION_FROZEN: 9
+
+  # -- synthetic-track fingerprints ---------------------------------------
+  SUB_NOISE_JITTER: 6
+  GRID_QUANTIZATION: 5
+  CONSTANT_DELTA: 6
+
+  # -- silence -------------------------------------------------------------
+  GAP_THEN_REAPPEAR_OCCUPIED_PORT: 7
+  GAP_THEN_REAPPEAR_UNEXPLAINED: 3
+
+  # -- behaviour -----------------------------------------------------------
+  FAST_CONTACT_UNCOOPERATIVE_CLOSING: 9
+  WAKE_SIGNATURE_LOW_FREEBOARD: 6
+  NIGHT_APPROACH: 3
+  HEADING_TOWARD_HAZARD_ZONE: 7
+  LOITER_NEAR_SENSITIVE: 6
+  LOITER_UNCOOPERATIVE: 3
+  STS_OUTSIDE_ANCHORAGE: 8
+
+exculpatory:
+  REGIONAL_INTERFERENCE_ACTIVE: -7
+  SELF_REPORTED_EPFS_TROUBLE: -5
+  GAP_COVERAGE: -3
+  GAP_SLOT_COLLISION: -2
+  GAP_DEFENSIVE_SILENCE_MANIFESTED: -12
+  MANIFEST_TRANSIT_DECLARED: -8
+  MANIFEST_TRANSIT_MASTER_CONTACTABLE: -12
+
+observation:
+  # Recorded for the report, carries 0 dB by construction (TermKind.OBSERVATION).
+  # Listed so that every term the system can emit is named in one place.
+  SENSOR_VISIBILITY_DEGRADED: 0
+  DRIFT_MATCHES_ENVIRONMENT: 0
+  INTERFERENCE_STATE_UNKNOWN: 0
+
+# Terms whose magnitude is computed from the data rather than read from this
+# file. Named here so the family table can reach them and so the key set is
+# complete; ``db()`` refuses to serve them.
+computed:
+  # min(cap, base + duration_min / minutes_per_db)
+  GAP_UNEXPLAINED:
+    base: 3
+    minutes_per_db: 20
+    cap: 10
+  # min(cap, base + per_nm * deviation_nm)
+  CORRIDOR_DEVIATION:
+    base: 4
+    per_nm: 1
+    cap: 10
+  # min(cap, base + per_octave * |log2(observed/declared)|)
+  DIMENSION_CONTRADICTION:
+    base: 6
+    per_octave: 8
+    cap: 16
+  # Binomial LLR from spoofing.neighbourhood_test, clamped there to [-20, +15].
+  NEIGHBOURHOOD_ISOLATED: {}
+  NEIGHBOURHOOD_REGIONAL: {}
+
+# Correlated terms share a family. The family's summed contribution is clamped
+# to ``cap`` before entering the posterior; a positive cap bounds incrimination,
+# a negative cap bounds exculpation. ``why`` is rendered in the evidence card
+# next to the clamp, because "we discounted this because these two observations
+# are the same observation" is exactly what a challenge to the verdict asks.
+families:
+  synthetic_artefact:
+    members: [SUB_NOISE_JITTER, GRID_QUANTIZATION, CONSTANT_DELTA]
+    cap: 10
+    why: >-
+      All three are artefacts of the same track generator. A simulator that
+      quantises position also produces white jitter and too-perfect kinematics,
+      so the three fire together on one underlying fact.
+
+  identity_structure:
+    members: [INVALID_IDENTITY_FIELD, IDENTITY_CHURN_HIGH]
+    cap: 18
+    why: >-
+      A vessel churning identities is likely to be carrying a malformed one;
+      the checksum failure and the churn are not independent draws.
+
+  stolen_identity:
+    members: [DUPLICATE_MMSI_SIMULTANEOUS, DUPLICATE_IDENTITY_SECOND_MMSI]
+    cap: 20
+    why: >-
+      One stolen identity can trip both the MMSI-collision and the
+      IMO/name-collision test. It is still one theft.
+
+  environment:
+    members:
+      - REGIONAL_INTERFERENCE_ACTIVE
+      - NEIGHBOURHOOD_REGIONAL
+      - SELF_REPORTED_EPFS_TROUBLE
+    cap: -14
+    why: >-
+      The ambient interference field, the neighbourhood agreeing that peers are
+      degrading together, and the transponder confessing EPFS trouble are three
+      readings of one regional GNSS denial. Summed uncapped they exonerate a
+      genuine spoofer sitting inside a jammed cell.
+
+  manifest_declaration:
+    members:
+      - GAP_DEFENSIVE_SILENCE_MANIFESTED
+      - MANIFEST_TRANSIT_DECLARED
+      - MANIFEST_TRANSIT_MASTER_CONTACTABLE
+    cap: -14
+    why: >-
+      A manifested ship going dark earns the gap discount and the declared-transit
+      discount from the same manifest row. Build plan Section 0 wants that fact to
+      exonerate strongly, but once -- not twice.
+
+  unexplained_silence:
+    members: [GAP_UNEXPLAINED, GAP_THEN_REAPPEAR_UNEXPLAINED]
+    cap: 10
+    why: >-
+      The gap classifier and the gap-then-reappear detector are scoring the same
+      stretch of silence.
+
+  uncooperative:
+    members: [FAST_CONTACT_UNCOOPERATIVE_CLOSING, LOITER_UNCOOPERATIVE]
+    cap: 9
+    why: >-
+      Both terms are keyed on the absence of a manifest entry. One missing row
+      should not be charged twice to a contact that both loiters and closes.
