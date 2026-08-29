@@ -171,6 +171,33 @@ export interface ReplayDay {
   positions: number;
   statics: number;
   mmsis: number;
+  /** Demo month only: the vignette planted on this day, if any. */
+  vignette?: string | null;
+  title?: string | null;
+}
+
+/** One day of the synthetic demo month, from `GET /demo/schedule`. */
+export interface DemoDay {
+  index: number;
+  date: string;
+  t0: number;
+  t1: number;
+  vignette: string | null;
+  title: string | null;
+  blurb: string | null;
+  /** The action the vignette is built to elicit; "none" for the quiet cases. */
+  expect: string | null;
+  /** True when the demonstration is that nothing fires. */
+  exculpatory: boolean;
+}
+
+export interface DemoSchedule {
+  t0: number;
+  t1: number;
+  day_s: number;
+  days: DemoDay[];
+  n_vignettes: number;
+  n_quiet: number;
 }
 
 /**

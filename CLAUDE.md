@@ -118,14 +118,20 @@ Ingest → tracks → fusion → ledger → queue, assembled in `pipeline.run_wa
   hypothesis. `_victim_rejections` builds the latter only from alternatives the
   held data actually tested.
 - **`api.py`** — FastAPI. Scenes are built lazily and cached (LRU of 8, requested
-  instants bucketed to 60 s) because a build + pipeline run costs ~0.9 s.
+  instants bucketed to 60 s) because a build + pipeline run costs ~0.9 s. Builds
+  are serialised on one lock and `/healthz` never triggers one: an aborted
+  request does not stop the build it started, so unguarded cold misses stack
+  under the GIL and a container probe can thrash the process it is testing.
 - **`webmap.py`** — the only place `Scene`/`WatchResult` becomes GeoJSON for the
   console. Frontend map layers read the property names it emits.
 
-Frontend: `useWatchScene` fetches through `lib/api.ts` → the Next rewrite
-`/backend/*` → FastAPI (the browser never calls the API directly). `lib/layers.ts`
-holds every MapLibre layer definition and the size/colour expressions;
-`lib/shipIcons.ts` draws the per-class × per-status hull icons to canvas at load.
+Frontend: `useWatchScene` fetches through `lib/api.ts` → the proxy route
+`app/backend/[...path]/route.ts` → FastAPI (the browser never calls the API
+directly). That proxy is a route handler, not a `rewrites()` entry, because a
+rewrite destination is frozen into the standalone build and would ignore the
+container's `MARITIME_API_URL`. `lib/layers.ts` holds every MapLibre layer
+definition and the size/colour expressions; `lib/shipIcons.ts` draws the
+per-class × per-status hull icons to canvas at load.
 
 ## Invariants that are easy to break
 

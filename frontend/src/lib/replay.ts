@@ -30,6 +30,16 @@ export interface Head {
   interpolated: boolean;
 }
 
+/** Bearing a->b in degrees true. Equirectangular is ample over one AIS step. */
+function bearing(a: [number, number], b: [number, number]): number {
+  const [lon1, lat1] = a;
+  const [lon2, lat2] = b;
+  const mid = ((lat1 + lat2) / 2) * (Math.PI / 180);
+  const x = (lon2 - lon1) * Math.cos(mid);
+  const y = lat2 - lat1;
+  return (Math.atan2(x, y) * (180 / Math.PI) + 360) % 360;
+}
+
 export interface Sliced {
   /** Track lines and gaps truncated at the playhead. */
   fc: FeatureCollection;
@@ -74,7 +84,20 @@ export function tracksExtent(tracks: TracksGeo | null): [number, number] | null 
  * entirely rather than drawn at its first future position: showing a ship
  * before it was ever heard would be inventing an observation.
  */
-export function sliceTracks(tracks: TracksGeo | null, playhead: number | null): Sliced {
+export function sliceTracks(
+  tracks: TracksGeo | null,
+  playhead: number | null,
+  /**
+   * Slide each hull along the leg it is on rather than snapping it to the last
+   * received fix. Playback needs it -- at two minutes a fix, snapping is a
+   * slideshow -- but the position shown is then one this system computed, not
+   * one anybody transmitted, so every tweened head is flagged `interpolated`
+   * exactly like a server-side interpolated vertex and the map draws it as
+   * such. The rule is the same one the ledger runs on: a derived thing may be
+   * shown, but never dressed up as an observation.
+   */
+  tween = false,
+): Sliced {
   if (!tracks) return { fc: EMPTY_FC, heads: new Map() };
 
   const features: Feature[] = [];
@@ -119,16 +142,33 @@ export function sliceTracks(tracks: TracksGeo | null, playhead: number | null): 
       } as Feature);
     }
 
-    const [lon, lat] = line.coordinates[cut] as [number, number];
+    let [lon, lat] = line.coordinates[cut] as [number, number];
+    let cog = props.cogs?.[cut] ?? props.derived_cogs?.[cut] ?? null;
     const t = times[cut];
+    let tweened = false;
+
+    const nxt = line.coordinates[cut + 1] as [number, number] | undefined;
+    if (tween && playhead !== null && nxt && times[cut + 1] > t) {
+      const span = times[cut + 1] - t;
+      const frac = Math.min(1, Math.max(0, (playhead - t) / span));
+      if (frac > 0) {
+        lon += (nxt[0] - lon) * frac;
+        lat += (nxt[1] - lat) * frac;
+        cog = bearing(line.coordinates[cut] as [number, number], nxt);
+        tweened = true;
+      }
+    }
+
     heads.set(props.contact_id, {
       contact_id: props.contact_id,
       lon,
       lat,
-      cog: props.cogs?.[cut] ?? props.derived_cogs?.[cut] ?? null,
+      cog,
       t,
-      staleS: playhead === null ? 0 : Math.max(0, playhead - t),
-      interpolated: props.sources?.[cut] === "interp",
+      // A tween is not staleness: the hull is where the next fix says it is
+      // going, and the fix bracketing it has already arrived.
+      staleS: playhead === null || tweened ? 0 : Math.max(0, playhead - t),
+      interpolated: tweened || props.sources?.[cut] === "interp",
     });
   }
 

@@ -45,3 +45,29 @@ export { CARTO_API_KEY };
 // Black Sea basin — used before /scene/geo focus_bbox arrives, then the map
 // fits to focus_bbox (the corridors + zones, ~28.6E–41E).
 export const INITIAL_VIEW = { longitude: 34.0, latitude: 43.6, zoom: 5.6 };
+
+// The map is clamped to the basin: the console is an AOI console, and panning
+// off it only buys empty water and basemap tiles for an area this system holds
+// no data for. [[west, south], [east, north]] — the basin (~27.4E–41.8E,
+// 40.9N–46.7N) plus a margin so the edge corridors are not pinned to the frame.
+export const AOI_BOUNDS: [[number, number], [number, number]] = [
+  [26.5, 40.0],
+  [42.5, 47.5],
+];
+
+// Zooming out past this would show the whole clamp as letterboxing.
+export const MIN_ZOOM = 5.0;
+export const MAX_ZOOM = 15;
+
+/** Widen the clamp so a contact outside the basin is still reachable. */
+export function boundsCovering(
+  bbox: number[] | undefined,
+): [[number, number], [number, number]] {
+  const [[w, s], [e, n]] = AOI_BOUNDS;
+  if (!bbox || bbox.length < 4) return AOI_BOUNDS;
+  const [bw, bs, be, bn] = bbox;
+  return [
+    [Math.min(w, bw - 0.5), Math.min(s, bs - 0.5)],
+    [Math.max(e, be + 0.5), Math.max(n, bn + 0.5)],
+  ];
+}

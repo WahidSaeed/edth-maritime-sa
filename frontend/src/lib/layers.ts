@@ -355,6 +355,42 @@ export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interferen
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
     },
+    paint: {
+      // A hull sitting between two fixes -- because the playhead is mid-leg,
+      // or because the server interpolated the vertex -- is drawn slightly
+      // back. Where it is shown is a computation, not a report, and the
+      // difference should be visible without being loud.
+      "icon-opacity": ["case", ["get", "interpolated"], 0.82, 1.0],
+    },
+  });
+  // The hull the loaded day's scenario is about. Distinct from selection: the
+  // operator picks the selection, the scenario picks this, and on a busy day
+  // "which of these forty ships is the one" is the whole question.
+  map.addLayer({
+    id: "contact-highlight",
+    type: "circle",
+    source: "contacts",
+    filter: ["==", ["get", "contact_id"], "__none__"],
+    paint: {
+      "circle-radius": CONTACT_RING_RADIUS,
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-stroke-color": "#ffb454",
+      "circle-stroke-width": 2,
+      "circle-stroke-opacity": 0.9,
+    },
+  });
+  map.addLayer({
+    id: "contact-highlight-outer",
+    type: "circle",
+    source: "contacts",
+    filter: ["==", ["get", "contact_id"], "__none__"],
+    paint: {
+      "circle-radius": ["+", CONTACT_RING_RADIUS, 9],
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-stroke-color": "#ffb454",
+      "circle-stroke-width": 1,
+      "circle-stroke-opacity": 0.42,
+    },
   });
   map.addLayer({
     id: "contact-selected",

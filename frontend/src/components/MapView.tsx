@@ -4,7 +4,14 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
-import { DARK_BASEMAP, INITIAL_VIEW } from "@/lib/mapStyle";
+import {
+  AOI_BOUNDS,
+  DARK_BASEMAP,
+  INITIAL_VIEW,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  boundsCovering,
+} from "@/lib/mapStyle";
 import { addAppLayers, contactsToGeoJSON } from "@/lib/layers";
 import { applyHeads, type Head } from "@/lib/replay";
 import { probeInterference } from "@/lib/api";
@@ -17,6 +24,8 @@ interface Props {
   interference: FeatureCollection;
   scene: WatchScene;
   selectedId: string | null;
+  /** The contact the loaded day's scenario is about, ringed on the map. */
+  highlightId?: string | null;
   trackFC: FeatureCollection | null;
   /** Playhead positions per contact; empty when live. */
   heads: Map<string, Head>;
@@ -29,6 +38,7 @@ export default function MapView({
   interference,
   scene,
   selectedId,
+  highlightId = null,
   trackFC,
   heads,
   onSelect,
@@ -51,6 +61,11 @@ export default function MapView({
       style: DARK_BASEMAP,
       center: [INITIAL_VIEW.longitude, INITIAL_VIEW.latitude],
       zoom: INITIAL_VIEW.zoom,
+      // Locked to the AOI: pan is clamped to the basin and zoom-out stops
+      // where the clamp would start showing as letterboxing.
+      maxBounds: AOI_BOUNDS,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM,
       attributionControl: { compact: true },
     });
     mapRef.current = map;
@@ -62,6 +77,9 @@ export default function MapView({
       (map.getSource("contacts") as GeoJSONSource)?.setData(
         applyHeads(contactsToGeoJSON(scene), headsRef.current),
       );
+      // A contact outside the basin must stay reachable — widen the clamp to
+      // whatever the scene actually holds rather than hiding it off-frame.
+      map.setMaxBounds(boundsCovering(geo.bbox));
       const fb = geo.properties?.focus_bbox;
       if (fb) {
         map.fitBounds(
@@ -112,6 +130,7 @@ export default function MapView({
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
     (map.getSource("scene") as GeoJSONSource)?.setData(geo as FeatureCollection);
+    map.setMaxBounds(boundsCovering(geo.bbox));
   }, [geo]);
 
   useEffect(() => {
@@ -135,6 +154,14 @@ export default function MapView({
     if (!map || !loadedRef.current) return;
     (map.getSource("track") as GeoJSONSource)?.setData(trackFC ?? EMPTY);
   }, [trackFC]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    const f = ["==", ["get", "contact_id"], highlightId ?? "__none__"] as never;
+    map.setFilter("contact-highlight", f);
+    map.setFilter("contact-highlight-outer", f);
+  }, [highlightId]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -1,4 +1,5 @@
 import type {
+  DemoSchedule,
   EvidenceResponse,
   ForensicPackage,
   InterferenceSample,
@@ -41,6 +42,8 @@ export const getInterferenceField = (at: At = null) =>
   get<FeatureCollection>(`/interference/field${withAt(at)}`);
 export const getTracks = (at: At = null) => get<TracksGeo>(`/tracks${withAt(at)}`);
 export const getReplayCoverage = () => get<ReplayCoverage>("/replay/coverage");
+/** The demo month's plan. 409s unless MARITIME_SCENE_SOURCE=month. */
+export const getDemoSchedule = () => get<DemoSchedule>("/demo/schedule");
 export const getEvidence = (contactId: string, at: At = null) =>
   get<EvidenceResponse>(`/contacts/${encodeURIComponent(contactId)}/evidence${withAt(at)}`);
 export const getTrack = (contactId: string, at: At = null) =>

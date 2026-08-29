@@ -25,7 +25,9 @@ npm run dev                   # http://localhost:3000
 ```
 
 Node 18.18+ (or 20+) is required. The browser only ever talks to Next; every
-`/backend/*` request is proxied to `MARITIME_API_URL` by `next.config.mjs`,
+`/backend/*` request is proxied to `MARITIME_API_URL` by the route handler
+in `src/app/backend/[...path]/route.ts` (read per request, so one built image
+runs against any backend),
 so CORS and the API host live in one place. (The API also sets permissive
 CORS for `localhost:3000` via `MARITIME_CORS_ORIGINS` if you prefer to call
 it directly.)
@@ -45,6 +47,7 @@ it directly.)
 ## Layout
 
 - `src/lib/api.ts` — typed fetchers against `/backend/*`
+- `src/app/backend/[...path]/route.ts` — the server-side proxy to `MARITIME_API_URL`
 - `src/lib/layers.ts` — palette, `contacts -> GeoJSON`, and all MapLibre source/layer wiring
 - `src/lib/mapStyle.ts` — basemap selection: keyless CARTO dark raster by
   default, or a CARTO vector style when `NEXT_PUBLIC_CARTO_API_KEY` /

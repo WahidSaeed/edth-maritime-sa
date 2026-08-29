@@ -339,6 +339,8 @@ def replay_coverage() -> dict[str, Any]:
                 "t0": d.start,
                 "t1": d.end,
                 "positions": 0,
+                "statics": 0,
+                "mmsis": 0,
                 "vignette": d.vignette,
                 "title": VIGNETTE_BY_ID[d.vignette].title if d.vignette else None,
             }

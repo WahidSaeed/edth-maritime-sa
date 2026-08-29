@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clock, duration } from "@/lib/format";
-import type { ReplayCoverage } from "@/lib/types";
+import type { DemoSchedule, ReplayCoverage } from "@/lib/types";
 
 /**
  * Time scrubber: drag back through recorded history, release at the right
@@ -35,7 +35,19 @@ interface Props {
   onCommit: (t: number | null) => void;
   /** True while a new window is being fetched. */
   loading?: boolean;
+  /** Demo month plan, when one is being served. Null for every other source. */
+  schedule?: DemoSchedule | null;
+  /** Transport state, owned by the page because the clock drives the map. */
+  playing?: boolean;
+  onPlayToggle?: () => void;
+  speed?: number;
+  onSpeed?: (x: number) => void;
+  /** Jump to the next/previous day carrying a vignette. */
+  onStepEvent?: (dir: 1 | -1) => void;
 }
+
+/** Playback rates, in scene-seconds per real second. */
+export const SPEEDS = [60, 600, 3600] as const;
 
 /** Fraction of the bar within which a release snaps back to live. */
 const SNAP_FRACTION = 0.02;
@@ -47,6 +59,12 @@ export default function TimeScrubber({
   onScrub,
   onCommit,
   loading = false,
+  schedule = null,
+  playing = false,
+  onPlayToggle,
+  speed = 600,
+  onSpeed,
+  onStepEvent,
 }: Props) {
   const barRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -59,12 +77,16 @@ export default function TimeScrubber({
   // from it may appear in the server-rendered markup.
   const [liveT, setLiveT] = useState<number | null>(null);
 
+  const isDemo = !!schedule;
+
   useEffect(() => {
-    if (dragging) return;
+    // The demo month is a fixed span, not a window onto the wall clock: its
+    // right-hand end is the last simulated day and must not creep forward.
+    if (dragging || isDemo) return;
     setLiveT(Date.now() / 1000);
     const id = setInterval(() => setLiveT(Date.now() / 1000), 1000);
     return () => clearInterval(id);
-  }, [dragging]);
+  }, [dragging, isDemo]);
 
   useEffect(() => {
     if (coverage?.live) setLiveT(coverage.live);
@@ -203,6 +225,41 @@ export default function TimeScrubber({
         )}
         {loading && <span className="scrubber-loading">rebuilding window…</span>}
         <span className="spacer" />
+        {isDemo && (
+          <span className="transport">
+            <button
+              className="transport-btn"
+              onClick={() => onStepEvent?.(-1)}
+              title="Previous day carrying a scenario"
+            >
+              ⏮
+            </button>
+            <button
+              className={`transport-btn play${playing ? " on" : ""}`}
+              onClick={onPlayToggle}
+              title={playing ? "Pause" : "Play the day"}
+            >
+              {playing ? "⏸" : "▶"}
+            </button>
+            <button
+              className="transport-btn"
+              onClick={() => onStepEvent?.(1)}
+              title="Next day carrying a scenario"
+            >
+              ⏭
+            </button>
+            {SPEEDS.map((x) => (
+              <button
+                key={x}
+                className={`transport-btn rate${speed === x ? " on" : ""}`}
+                onClick={() => onSpeed?.(x)}
+                title={`${x}x — one day in ${Math.round(86400 / x)} s`}
+              >
+                {x}×
+              </button>
+            ))}
+          </span>
+        )}
         {!isLive && (
           <span className="scrubber-note" title="Verdicts are computed when a window is built, not per playhead step.">
             verdicts as at window end
@@ -216,7 +273,7 @@ export default function TimeScrubber({
             onCommit(null);
           }}
         >
-          Return to live
+          {isDemo ? "Latest day" : "Return to live"}
         </button>
       </div>
 
@@ -254,6 +311,20 @@ export default function TimeScrubber({
               />
             );
           })}
+          {/* the fourteen days carrying a planted scenario. Ticks, not blocks:
+              the day is already drawn as a span, and this says which of them
+              is worth stopping on. Colour separates the cases meant to raise
+              an alert from the ones meant to raise nothing. */}
+          {(schedule?.days ?? [])
+            .filter((d) => d.vignette)
+            .map((d) => (
+              <div
+                key={d.date}
+                className={`scrubber-tick${d.exculpatory ? " quiet" : ""}`}
+                style={{ left: `${toFraction((d.t0 + d.t1) / 2) * 100}%` }}
+                title={`${d.date} — ${d.title} (${d.exculpatory ? "expected: no alert" : d.expect})`}
+              />
+            ))}
           {/* the window currently loaded and scrubbable without a refetch */}
           {windowExtent && (
             <div

@@ -575,3 +575,152 @@ a {
   border-color: var(--warn);
   color: var(--warn);
 }
+
+/* --------------------------------------------------------------------------
+   demo month: transport, scenario ticks, day callout
+   -------------------------------------------------------------------------- */
+
+.transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 10px;
+}
+.transport-btn {
+  min-width: 26px;
+  padding: 3px 7px;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 1.1;
+  cursor: pointer;
+}
+.transport-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.transport-btn.play {
+  min-width: 32px;
+  color: var(--text);
+}
+.transport-btn.on {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.transport-btn.rate {
+  font-size: 11px;
+  padding: 3px 5px;
+}
+
+/* a day carrying a planted scenario */
+.scrubber-tick {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--warn);
+  border-radius: 2px;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(11, 15, 20, 0.85);
+}
+/* the cases whose demonstration is that nothing fires */
+.scrubber-tick.quiet {
+  background: var(--mon);
+}
+
+.callout {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 330px;
+  max-width: calc(100% - 24px);
+  padding: 11px 13px;
+  background: rgba(18, 24, 33, 0.93);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  border-radius: 8px;
+  backdrop-filter: blur(4px);
+}
+.callout.exculpatory {
+  border-left-color: var(--mon);
+}
+.callout.quiet {
+  border-left-color: var(--border);
+  width: 300px;
+}
+.callout-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.callout-date {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.callout-chip {
+  padding: 1px 6px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--bg);
+  background: var(--warn);
+  border-radius: 3px;
+}
+.callout-chip.quiet {
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.callout-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.callout-blurb {
+  margin: 0 0 9px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.callout-verdict {
+  display: flex;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  line-height: 1.45;
+}
+.callout-k {
+  flex: 0 0 52px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding-top: 1px;
+}
+.callout-v {
+  flex: 1;
+}
+.callout-v.muted {
+  color: var(--muted);
+}
+.callout-p {
+  display: block;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.callout-btn {
+  margin-top: 9px;
+  width: 100%;
+  padding: 5px 8px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.callout-btn:hover {
+  border-color: var(--accent);
+}
