@@ -131,7 +131,7 @@ def _retro(args: argparse.Namespace) -> int:
 
 # How much of a long recording to buffer before writing. Bounds both the
 # memory held and how much is lost if the process dies mid-run.
-CHUNK_S = 90
+CHUNK_S = 300
 
 
 def _record(args: argparse.Namespace) -> int:
