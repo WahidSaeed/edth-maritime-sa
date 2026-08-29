@@ -129,6 +129,11 @@ def _retro(args: argparse.Namespace) -> int:
     return 0 if report.n_pass == len(report.cases) else 1
 
 
+# How much of a long recording to buffer before writing. Bounds both the
+# memory held and how much is lost if the process dies mid-run.
+CHUNK_S = 90
+
+
 def _record(args: argparse.Namespace) -> int:
     """Hold the live AIS stream open and append everything heard to the store.
 
@@ -143,21 +148,42 @@ def _record(args: argparse.Namespace) -> int:
     from .sources.base import SourceUnavailable, Window
 
     seconds = _duration(args.duration)
-    t0 = time.time()
-    print(f"recording live AIS for {int(seconds)}s ...")
-    try:
-        feed, report = aisstream.fetch(Window(t0, t0 + seconds))
-    except SourceUnavailable as exc:
-        print(f"  cannot record: {exc}")
-        return 1
-    try:
-        n = ais_store.record(feed, source="aisstream")
-    except OSError as exc:
-        print(f"  heard {report.records} records but the store is not writable: {exc}")
-        print(f"  ({ais_store.store_dir()} -- set MARITIME_CACHE_DIR to a writable path)")
-        return 1
-    print(f"  {report.detail}")
-    print(f"  wrote {n} rows to {ais_store.store_dir()}")
+    # Record in chunks rather than one long listen. A single fetch() holds the
+    # whole window in memory and writes once at the end, so `--for 8h` would put
+    # nothing on disk for eight hours and lose everything if the process were
+    # interrupted. Chunking bounds both the loss window and the memory.
+    chunk_s = min(float(CHUNK_S), seconds)
+    t_end = time.time() + seconds
+    total = 0
+    heard = 0
+    chunks = 0
+    print(f"recording live AIS for {int(seconds)}s in {int(chunk_s)}s chunks ...", flush=True)
+
+    while time.time() < t_end:
+        t0 = time.time()
+        span = min(chunk_s, t_end - t0)
+        if span <= 0:
+            break
+        try:
+            feed, report = aisstream.fetch(Window(t0, t0 + span))
+        except SourceUnavailable as exc:
+            # A dropped socket or a transient refusal must not end an
+            # overnight run; back off briefly and try the next chunk.
+            print(f"  chunk failed: {exc}; retrying in 5s", flush=True)
+            time.sleep(5)
+            continue
+        try:
+            n = ais_store.record(feed, source="aisstream")
+        except OSError as exc:
+            print(f"  heard {report.records} records but the store is not writable: {exc}")
+            print(f"  ({ais_store.store_dir()} -- set MARITIME_CACHE_DIR to a writable path)")
+            return 1
+        total += n
+        heard += report.records
+        chunks += 1
+        print(f"  [{chunks:>3}] +{n} rows (total {total}) -- {report.detail}", flush=True)
+
+    print(f"\n  heard {heard} records, wrote {total} rows to {ais_store.store_dir()}")
     print("\n  store coverage (day, rows):")
     for day, count in ais_store.coverage():
         print(f"    {day}  {count:>8}")
