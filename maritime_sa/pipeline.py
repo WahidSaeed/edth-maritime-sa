@@ -270,7 +270,14 @@ def run_forensic(
 def evidence_card(result: WatchResult, contact_id: str) -> str:
     scene = result.scene
     contact = scene.contact(contact_id)
-    qitem = next((q for q in result.prioritisation.queue + result.prioritisation.suppressed
+    # `monitoring` is searched too: a hull the system decided *not* to alert on
+    # still owes the operator its arithmetic. Leaving it out printed a bare
+    # "exculpated, not an alert" line with no ledger and no rejected
+    # hypotheses under it -- the half of the case that shows the restraint was
+    # reasoned rather than lucky.
+    qitem = next((q for q in result.prioritisation.queue
+                  + result.prioritisation.suppressed
+                  + result.prioritisation.monitoring
                   if q.contact_id == contact_id), None)
     lines: list[str] = []
     lines.append("=" * 64)

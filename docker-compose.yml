@@ -14,12 +14,13 @@ services:
     environment:
       # Browser hits the frontend origin; the frontend server proxies to api.
       MARITIME_CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
-      # Scene source: synthetic (default, offline) | live | archive.
+      # Scene source: month (default here -- the 30-day synthetic demo) |
+      # synthetic (the single seeded six-hour window) | live | archive.
       # For live/archive, pass the free keys through. The replay store is
       # mounted read-only, so `archive` replays the committed days and `live`
       # works but does not persist what it hears -- recording is a host-side
       # job (`maritime-sa record`), because it is what produces commits.
-      MARITIME_SCENE_SOURCE: "${MARITIME_SCENE_SOURCE:-synthetic}"
+      MARITIME_SCENE_SOURCE: "${MARITIME_SCENE_SOURCE:-month}"
       MARITIME_SCENE_AT: "${MARITIME_SCENE_AT:-}"
       MARITIME_CACHE_DIR: "/data/cache"
       AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"

@@ -23,6 +23,7 @@ complete simulated one.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections import OrderedDict
 from typing import Any
@@ -31,6 +32,15 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .forensic import EXPORTS
+from .month import (
+    DAY_S,
+    MONTH_END,
+    MONTH_START,
+    VIGNETTE_BY_ID,
+    build_month_scene,
+    day_for,
+    month_days,
+)
 from .pipeline import WatchResult, evidence_card, run_forensic, run_watch
 from .scenario import (
     build_archive_scene,
@@ -67,12 +77,27 @@ _STATE: dict[str, Any] = {}
 # playhead through one already-loaded window (see webmap.track_geo) and only
 # refetches when the operator jumps to a different window. This cache exists
 # for that coarse jump, and for the several endpoints one view calls at once.
-_SCENE_CACHE_MAX = 8
+# A month scrub touches thirty windows, and evicting one costs a rebuild the
+# operator sees as a stall. Thirty-two holds the whole demo month.
+_SCENE_CACHE_MAX = 32
 
 # Requested instants are bucketed before they become cache keys, so a client
 # that sends 1787988130 and 1787988147 shares one scene instead of building
 # two nearly identical ones.
 _AT_BUCKET_S = 60.0
+
+# One scene build at a time, process-wide. Two things make an unguarded build
+# actively harmful rather than merely wasteful: a build is CPU-bound pure
+# Python, so several of them in the threadpool interleave under the GIL and
+# each takes as many times longer as there are builds; and an HTTP client that
+# gives up does not stop the build it started -- a container healthcheck that
+# times out at 3 s leaves a ~1 s build running, and the next probe stacks a
+# second one on it. That cascade is what turns a cold start into a minute of
+# thrash. Serialising costs nothing real: parallel builds of *different*
+# windows were never faster than sequential ones under the GIL, and waiters
+# re-check the cache, so the loser of a race for the *same* window gets the
+# winner's scene instead of building its own.
+_BUILD_LOCK = threading.Lock()
 
 
 def _env(name: str, default: str = "") -> str:
@@ -99,10 +124,18 @@ def _archive_window_s() -> float:
     return _env_float("MARITIME_SCENE_WINDOW", 6 * 3600)
 
 
-def _build_configured_bundle():
-    """Build the scene the environment asks for: seeded, live, or archived."""
+def _source() -> str:
+    return _env("MARITIME_SCENE_SOURCE", "synthetic").lower()
 
-    source = _env("MARITIME_SCENE_SOURCE", "synthetic").lower()
+
+def _is_month() -> bool:
+    return _source() == "month"
+
+
+def _build_configured_bundle():
+    """Build the scene the environment asks for: seeded, month, live, archived."""
+
+    source = _source()
     manifest = _env("MARITIME_MANIFEST") or None
     if source == "live":
         return build_live_scene(listen_s=_env_float("MARITIME_SCENE_LISTEN", 120.0),
@@ -112,6 +145,9 @@ def _build_configured_bundle():
         if not at:
             raise HTTPException(500, "MARITIME_SCENE_SOURCE=archive requires MARITIME_SCENE_AT")
         return build_archive_scene(at, window_s=_archive_window_s(), manifest_path=manifest)
+    if source == "month":
+        # The demo month's last day. Any other day is asked for by instant.
+        return build_month_scene(None)
     if source != "synthetic":
         raise HTTPException(500, f"unknown MARITIME_SCENE_SOURCE {source!r}")
     return build_watch_scene()
@@ -128,7 +164,26 @@ def _key(at: float | None) -> float | None:
 
     if at is None:
         return None
+    if _is_month():
+        # One scene per demo day: scrubbing the hours inside a day must not
+        # rebuild anything, and the day is the unit a verdict belongs to.
+        return day_for(at).start
     return round(float(at) / _AT_BUCKET_S) * _AT_BUCKET_S
+
+
+def _cached(at: float | None = None) -> dict[str, Any] | None:
+    """The cached {bundle, watch} for an instant, or None. Never builds.
+
+    Separate from ``_entry`` because a liveness probe must be able to ask
+    whether a scene is ready without becoming the thing that builds it.
+    """
+
+    key = _key(at)
+    cache = _cache()
+    hit = cache.get(key)
+    if hit is not None:
+        cache.move_to_end(key)
+    return hit
 
 
 def _entry(at: float | None = None) -> dict[str, Any]:
@@ -140,33 +195,40 @@ def _entry(at: float | None = None) -> dict[str, Any]:
     which is what the scrubber asks for when it leaves live.
     """
 
-    key = _key(at)
-    cache = _cache()
-    hit = cache.get(key)
+    hit = _cached(at)
     if hit is not None:
-        cache.move_to_end(key)
         return hit
 
-    if key is None:
-        bundle = _build_configured_bundle()
-    else:
-        bundle = build_archive_scene(
-            key,
-            window_s=_archive_window_s(),
-            manifest_path=os.environ.get("MARITIME_MANIFEST") or None,
-        )
-    entry = {"bundle": bundle, "watch": run_watch(bundle.scene, bundle.feed)}
-    cache[key] = entry
-    cache.move_to_end(key)
-    while len(cache) > _SCENE_CACHE_MAX:
-        # Evict least-recently-used, but never the configured/live scene:
-        # that is the one the console returns to when the scrubber reaches
-        # the end, and rebuilding it can mean re-opening the AIS stream.
-        stale = next((k for k in cache if k is not None), None)
-        if stale is None:
-            break
-        cache.pop(stale)
-    return entry
+    key = _key(at)
+    with _BUILD_LOCK:
+        # Whoever held the lock may have been building exactly this window.
+        hit = _cached(at)
+        if hit is not None:
+            return hit
+
+        if key is None:
+            bundle = _build_configured_bundle()
+        elif _is_month():
+            bundle = build_month_scene(key)
+        else:
+            bundle = build_archive_scene(
+                key,
+                window_s=_archive_window_s(),
+                manifest_path=os.environ.get("MARITIME_MANIFEST") or None,
+            )
+        entry = {"bundle": bundle, "watch": run_watch(bundle.scene, bundle.feed)}
+        cache = _cache()
+        cache[key] = entry
+        cache.move_to_end(key)
+        while len(cache) > _SCENE_CACHE_MAX:
+            # Evict least-recently-used, but never the configured/live scene:
+            # that is the one the console returns to when the scrubber reaches
+            # the end, and rebuilding it can mean re-opening the AIS stream.
+            stale = next((k for k in cache if k is not None), None)
+            if stale is None:
+                break
+            cache.pop(stale)
+        return entry
 
 
 def _bundle(at: float | None = None):
@@ -208,15 +270,36 @@ def _forensic_inputs():
 
 
 @app.get("/healthz")
-def healthz() -> dict[str, Any]:
-    w = _watch()
-    return {
-        "ok": True,
-        "aoi": w.scene.aoi_name,
-        "contacts": len(w.scene.contacts),
-        "queue_len": len(w.prioritisation.queue),
-        "provenance": _provenance_summary(),
-    }
+def healthz(
+    deep: bool = Query(
+        False,
+        description="also build the configured scene and run the pipeline; "
+        "slow on a cold cache, and not what a container probe wants",
+    )
+) -> dict[str, Any]:
+    """Liveness. Answers immediately unless asked for the scene.
+
+    This is what the Dockerfile and compose healthchecks call, so it must
+    report whether the *process* is serving, not rebuild the world: a cold
+    ``run_watch`` outlasts the probe's own timeout, and the aborted probe
+    leaves the build running for the next one to stack on (see
+    ``_BUILD_LOCK``). ``scene_ready`` says whether the configured scene is
+    already cached, and the scene fields appear once it is -- or now, at that
+    cost, with ``?deep=1``.
+    """
+
+    entry = _entry() if deep else _cached()
+    body: dict[str, Any] = {"ok": True, "scene_ready": entry is not None}
+    if entry is None:
+        return body
+    w: WatchResult = entry["watch"]
+    body.update(
+        aoi=w.scene.aoi_name,
+        contacts=len(w.scene.contacts),
+        queue_len=len(w.prioritisation.queue),
+        provenance=_provenance_summary(),
+    )
+    return body
 
 
 @app.get("/provenance")
@@ -246,6 +329,32 @@ def replay_coverage() -> dict[str, Any]:
     ``live`` is the instant the console returns to at the right-hand end.
     """
 
+    if _is_month():
+        # The demo month has no store behind it: it is generated per day from
+        # a seed. Reported in the same shape so the scrubber needs no special
+        # case, and labelled synthetic so the console can say so.
+        days = [
+            {
+                "day": d.date,
+                "t0": d.start,
+                "t1": d.end,
+                "positions": 0,
+                "vignette": d.vignette,
+                "title": VIGNETTE_BY_ID[d.vignette].title if d.vignette else None,
+            }
+            for d in month_days()
+        ]
+        return {
+            "store": "synthetic demo month (generated, not recorded)",
+            "days": days,
+            "t0": MONTH_START,
+            "t1": MONTH_END,
+            "positions": 0,
+            "window_s": DAY_S,
+            "live": MONTH_END,
+            "scene_source": "month",
+        }
+
     from .sources import ais_store
 
     spans = ais_store.spans()
@@ -258,6 +367,40 @@ def replay_coverage() -> dict[str, Any]:
         "window_s": _archive_window_s(),
         "live": time.time(),
         "scene_source": os.environ.get("MARITIME_SCENE_SOURCE", "synthetic").strip().lower(),
+    }
+
+
+@app.get("/demo/schedule")
+def demo_schedule() -> dict[str, Any]:
+    """Which vignette falls on which day of the demo month.
+
+    Static metadata only -- what is planted where, not what the pipeline made
+    of it. The verdict for a day comes from that day's own scene, because a
+    headline the schedule asserted and the ledger did not produce would be
+    the one thing this system is built not to do.
+    """
+
+    if not _is_month():
+        raise HTTPException(409, "MARITIME_SCENE_SOURCE is not 'month'")
+    out = []
+    for d in month_days():
+        v = VIGNETTE_BY_ID[d.vignette] if d.vignette else None
+        out.append({
+            "index": d.index,
+            "date": d.date,
+            "t0": d.start,
+            "t1": d.end,
+            "vignette": d.vignette,
+            "title": v.title if v else None,
+            "blurb": v.blurb if v else None,
+            "expect": v.expect if v else None,
+            "exculpatory": bool(v.exculpatory) if v else False,
+        })
+    return {
+        "t0": MONTH_START, "t1": MONTH_END, "day_s": DAY_S,
+        "days": out,
+        "n_vignettes": sum(1 for d in out if d["vignette"]),
+        "n_quiet": sum(1 for d in out if not d["vignette"]),
     }
 
 
