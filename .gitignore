@@ -9,3 +9,8 @@ build/
 
 # Local secrets (see .env.example). Compose interpolates the keys from here.
 .env
+
+# Recorded windows from the trustline-build branch. The code that
+# produces and reads them was never merged here; keep captures under
+# data/cache/ instead (see data/cache/README.md).
+trustline/
