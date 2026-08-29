@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TRUSTLINE</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<style>
+  :root{
+    --bg:#0a0e13; --panel:#111820; --panel2:#0d141b; --line:#202c37; --ink:#e5edf4; --muted:#7d8e9c;
+    --trusted:#3fb37f; --env:#e6a93c; --identity:#c46be0; --fab:#f0533b; --abstain:#5f8ac0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);
+    font:13px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:grid;grid-template-columns:1fr 430px;height:100vh;overflow:hidden}
+  #stage{position:relative;background:#0c161f}
+  #map{position:absolute;inset:0}
+  #overlay{position:absolute;inset:0;pointer-events:none;z-index:2}
+  .aoi{fill:rgba(95,138,192,.06);stroke:rgba(140,180,220,.55);stroke-width:1.2;stroke-dasharray:5 4}
+  .corridor{fill:none;stroke:rgba(230,169,60,.75);stroke-width:2.5}
+  .cam{fill:rgba(120,200,255,.12);stroke:rgba(120,200,255,.5);stroke-width:.8}
+  .cam-dot{fill:#7cc8ff}
+  .track{fill:none;stroke:#fff;stroke-width:1.6;stroke-dasharray:4 3;opacity:.95}
+  .fix{fill:rgba(255,255,255,.6)}
+  /* vessel markers: fill = verdict colour, inherited into the symbol's hull */
+  .vessel{stroke:#080c11;stroke-width:.9;stroke-linejoin:round;cursor:pointer;pointer-events:auto;
+          opacity:0;transition:opacity .45s ease}
+  .vessel.on{opacity:1}
+  .vessel .wake{stroke-linecap:round;fill:none}
+  .halo{fill:none;stroke:#fff;stroke-width:1.6;opacity:.9}
+  #legend{position:absolute;left:12px;bottom:26px;z-index:3;background:rgba(10,14,19,.9);
+    border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:11px;max-width:320px}
+  #legend b{display:block;color:var(--muted);letter-spacing:.06em;margin:7px 0 4px;font-weight:600}
+  #legend b:first-child{margin-top:0}
+  #legend .row{display:flex;align-items:center;gap:6px;margin:2px 0}
+  #legend i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+  #legend .ships{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 10px}
+  #legend .ships div{display:flex;align-items:center;gap:5px}
+  #maphdr{position:absolute;left:12px;top:12px;z-index:3;font-size:11px;color:#cfe0ee;
+    background:rgba(10,14,19,.82);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+  .maplibregl-ctrl-attrib{font-size:10px}
+  #side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  header{padding:12px 16px;border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:13px;letter-spacing:.22em}
+  header p{margin:3px 0 0;color:var(--muted);font-size:11px}
+  .bar{display:flex;gap:6px;flex-wrap:wrap;padding:9px 16px;border-bottom:1px solid var(--line)}
+  button{background:#18222c;color:var(--ink);border:1px solid var(--line);border-radius:6px;
+    padding:5px 9px;cursor:pointer;font-size:12px}
+  button:hover{border-color:#3a4d5e}
+  button.active{background:#243444;border-color:var(--env);color:#fff}
+  .scrub{display:flex;align-items:center;gap:9px;padding:9px 16px;border-bottom:1px solid var(--line);
+    color:var(--muted);font-size:11px}
+  .scrub .seekwrap{flex:1;position:relative;height:20px}
+  .scrub input[type=range]{width:100%;position:absolute;top:0;left:0;margin:0}
+  .mark{position:absolute;top:2px;width:2px;height:10px;background:var(--fab);pointer-events:none}
+  .rate{background:#18222c;border:1px solid var(--line);color:var(--ink);border-radius:5px;font-size:11px;padding:2px 4px}
+  #body{flex:1;overflow:auto;min-height:0}
+  h3{font-size:10px;letter-spacing:.14em;color:var(--muted);margin:0 0 8px;text-transform:uppercase}
+  section#queue{border-bottom:1px solid var(--line);padding:12px 16px}
+  .qrow{display:flex;justify-content:space-between;gap:8px;padding:6px 0;cursor:pointer;border-bottom:1px solid var(--panel2)}
+  .qrow:hover{color:#fff}
+  .qrow:last-child{border-bottom:0}
+  .qrow .r{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tag{display:inline-block;padding:1px 7px;border-radius:4px;font-weight:700;font-size:10px}
+  .t-TRUSTED{background:rgba(63,179,127,.16);color:var(--trusted)}
+  .t-ENV_DEGRADED{background:rgba(230,169,60,.16);color:var(--env)}
+  .t-IDENTITY_ANOMALY{background:rgba(196,107,224,.16);color:var(--identity)}
+  .t-POSITION_FABRICATED{background:rgba(240,83,59,.18);color:var(--fab)}
+  .t-ABSTAIN{background:rgba(95,138,192,.18);color:var(--abstain)}
+  .empty{color:var(--muted);font-style:italic;font-size:12px}
+  #card .head{padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel2)}
+  #card .headline{font-size:13px;margin:7px 0 0}
+  #card .expl{color:var(--muted);font-size:12px;margin-top:8px;font-style:italic}
+  #card .grp{padding:10px 16px;border-bottom:1px solid var(--line)}
+  .term{display:flex;gap:9px;padding:5px 0;font-size:12px;align-items:baseline}
+  .term .db{font-variant-numeric:tabular-nums;font-weight:800;min-width:34px;text-align:right}
+  .db.pos{color:var(--fab)} .db.neg{color:var(--trusted)} .db.zero{color:var(--muted)}
+  .rej{font-size:12px;padding:5px 0;color:var(--muted)}
+  .rej b{color:var(--ink)}
+  .lim{font-size:12px;color:var(--env);padding:3px 0}
+  .meta{font-size:10.5px;color:var(--muted);word-break:break-all;padding:10px 16px;line-height:1.7}
+  .refs{font-size:10px;color:#5f7080}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="map"></div>
+  <svg id="overlay">
+    <defs id="shipdefs">
+      <!-- All hulls: bow toward -Y, drawn in ~±4 x ±12 units, rotated to heading.
+           Shapes with no fill attribute inherit the verdict colour from the <g>.
+           .det = dark deck detail, .sup = superstructure block. -->
+      <g id="s-cargo">
+        <path d="M0,-11.5 L2.9,-6.5 L2.9,8.5 L-2.9,8.5 L-2.9,-6.5 Z"/>
+        <path class="det" d="M-2.3,-4 H2.3 M-2.3,-1 H2.3 M-2.3,2 H2.3" fill="none" stroke="#0b1016" stroke-width=".7" stroke-opacity=".55"/>
+        <rect class="sup" x="-2.1" y="4.6" width="4.2" height="3.2" fill="#0b1016" fill-opacity=".42" stroke="none"/>
+      </g>
+      <g id="s-tanker">
+        <path d="M0,-10.5 C2.1,-10 3.3,-8 3.3,-5.5 L3.3,7 C3.3,8.6 2.4,9.4 1,9.4 L-1,9.4 C-2.4,9.4 -3.3,8.6 -3.3,7 L-3.3,-5.5 C-3.3,-8 -2.1,-10 0,-10.5 Z"/>
+        <path class="det" d="M-2.7,0.5 H2.7 M0,-6 V6" fill="none" stroke="#0b1016" stroke-width=".7" stroke-opacity=".5"/>
+        <rect class="sup" x="-2.3" y="5.2" width="4.6" height="3.3" fill="#0b1016" fill-opacity=".42" stroke="none"/>
+      </g>
+      <g id="s-passenger">
+        <path d="M0,-12 L2.5,-6.5 L2.5,7.5 C2.5,9 1.6,9.6 0.6,9.6 L-0.6,9.6 C-1.6,9.6 -2.5,9 -2.5,7.5 L-2.5,-6.5 Z"/>
+        <path class="det" d="M-2,-3.5 H2 M-2,0 H2 M-2,3.5 H2 M-1.8,6.6 H1.8" fill="none" stroke="#0b1016" stroke-width=".65" stroke-opacity=".5"/>
+        <rect class="sup" x="-1.7" y="-5.6" width="3.4" height="2.9" fill="#0b1016" fill-opacity=".45" stroke="none"/>
+      </g>
+      <g id="s-hsc">
+        <path d="M0,-13 L2.1,-3 L2.1,6.5 L0.7,5 L0.7,8 L-0.7,8 L-0.7,5 L-2.1,6.5 L-2.1,-3 Z"/>
+        <path class="det" d="M0,-8 V4" fill="none" stroke="#0b1016" stroke-width=".7" stroke-opacity=".5"/>
+      </g>
+      <g id="s-tug">
+        <path d="M0,-6.5 L3.5,-2.5 L3.5,4.8 C3.5,6.3 2.6,7 1.4,7 L-1.4,7 C-2.6,7 -3.5,6.3 -3.5,4.8 L-3.5,-2.5 Z"/>
+        <rect class="sup" x="-2.2" y="-1.4" width="4.4" height="4" fill="#0b1016" fill-opacity=".45" stroke="none"/>
+        <path class="det" d="M-3.5,4.4 H3.5" fill="none" stroke="#0b1016" stroke-width=".7" stroke-opacity=".5"/>
+      </g>
+      <g id="s-fishing">
+        <path d="M0,-7.5 L2.3,-3 L2.5,4.4 L-2.5,4.4 L-2.3,-3 Z"/>
+        <rect class="sup" x="-1.5" y="-1.8" width="3" height="2.8" fill="#0b1016" fill-opacity=".45" stroke="none"/>
+        <path class="det" d="M-2.5,4.4 L-3.3,6.6 M2.5,4.4 L3.3,6.6" fill="none" stroke="#0b1016" stroke-width=".8" stroke-opacity=".6"/>
+      </g>
+      <g id="s-military">
+        <path d="M0,-13 L1.9,-6 L1.9,7.5 L0,9 L-1.9,7.5 L-1.9,-6 Z"/>
+        <path class="det" d="M0,-7 V6" fill="none" stroke="#0b1016" stroke-width=".7" stroke-opacity=".55"/>
+        <rect class="sup" x="-1.3" y="-4" width="2.6" height="4.4" fill="#0b1016" fill-opacity=".45" stroke="none"/>
+      </g>
+      <g id="s-pleasure">
+        <path d="M0,-6.5 L1.7,-2.5 L1.7,3.8 C1.7,4.8 1,5.2 0.4,5.2 L-0.4,5.2 C-1,5.2 -1.7,4.8 -1.7,3.8 L-1.7,-2.5 Z"/>
+      </g>
+      <g id="s-special">
+        <path d="M0,-8.5 L2.7,-3.5 L2.7,6.2 L-2.7,6.2 L-2.7,-3.5 Z"/>
+        <rect class="sup" x="-1.9" y="-1.6" width="3.8" height="3.4" fill="#0b1016" fill-opacity=".42" stroke="none"/>
+      </g>
+      <g id="s-other">
+        <path d="M0,-9 L2.5,-3.5 L2.5,6.5 L-2.5,6.5 L-2.5,-3.5 Z"/>
+        <path class="det" d="M-2,0.5 H2" fill="none" stroke="#0b1016" stroke-width=".7" stroke-opacity=".5"/>
+      </g>
+      <g id="s-unknown">
+        <path d="M0,-7.5 L2.1,-2.5 L2.1,5 L-2.1,5 L-2.1,-2.5 Z"/>
+      </g>
+      <!-- stopped / no course: plan-view disc with a mooring tick -->
+      <g id="s-stopped">
+        <circle r="3.1"/>
+        <circle class="det" r="1.4" fill="none" stroke="#0b1016" stroke-width=".7" stroke-opacity=".55"/>
+      </g>
+    </defs>
+    <g id="static"></g>
+    <g id="ships"></g>
+  </svg>
+  <div id="maphdr"></div>
+  <div id="legend">
+    <b>VERDICT — marker colour</b>
+    <div class="row"><i style="background:#3fb37f"></i>trusted</div>
+    <div class="row"><i style="background:#e6a93c"></i>env degraded — not the ship's fault</div>
+    <div class="row"><i style="background:#f0533b"></i>position fabricated</div>
+    <div class="row"><i style="background:#c46be0"></i>identity anomaly</div>
+    <div class="row"><i style="background:#5f8ac0"></i>abstain — needs a human</div>
+    <b>AIS SHIP TYPE — hull silhouette, bow along course</b>
+    <div class="ships" id="shiplegend"></div>
+  </div>
+</div>
+<div id="side">
+  <header><h1>T R U S T L I N E</h1>
+    <p>Maritime track integrity — can I trust what this ship says about itself?</p></header>
+  <div class="bar" id="scenarios"></div>
+  <div class="scrub">
+    <button id="play" title="play / pause">▶</button>
+    <select class="rate" id="rate"><option>1</option><option>10</option><option>60</option></select>
+    <span id="tlabel" style="min-width:64px">t</span>
+    <div class="seekwrap"><div id="marks"></div>
+      <input id="seek" type="range" min="0" max="1000" value="1000" /></div>
+  </div>
+  <div id="body"><section id="queue"></section><div id="card"></div></div>
+</div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+const NS="http://www.w3.org/2000/svg";
+const COL={TRUSTED:"#3fb37f",ENV_DEGRADED:"#e6a93c",IDENTITY_ANOMALY:"#c46be0",POSITION_FABRICATED:"#f0533b",ABSTAIN:"#5f8ac0"};
+const CLASSES=["cargo","tanker","passenger","hsc","tug","fishing","military","pleasure","special","other","unknown"];
+const SHIP_SCALE={tanker:1.1,cargo:1.05,passenger:1.0,military:.95,hsc:.95,tug:.85,fishing:.8,special:.85,pleasure:.72,other:.9,unknown:.82};
+const svg=document.getElementById("overlay"),GSTATIC=document.getElementById("static"),GSHIPS=document.getElementById("ships");
+let AOI=null,SEL=null,STATE=null,T0=null,T1=null,POLL=null,PLAY=null,FIT=true,MAP=null,READY=false;
+const TICK_MS=800;
+
+async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(u+" "+r.status);return r.json();}
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);(p||GSTATIC).appendChild(e);return e;}
+function isLive(){return STATE&&STATE.health.is_live;}
+function isGolden(){return STATE&&STATE.health.is_golden;}
+function noAOI(){return isLive()||isGolden();}
+const P=(lon,lat)=>{const p=MAP.project([lon,lat]);return [p.x,p.y];};
+
+MAP=new maplibregl.Map({
+  container:"map",
+  style:"https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+  center:[31.0,46.2],zoom:8,attributionControl:{compact:true}
+});
+MAP.addControl(new maplibregl.NavigationControl({showCompass:false}),"top-right");
+MAP.addControl(new maplibregl.ScaleControl({unit:"nautical"}),"bottom-right");
+MAP.on("move",()=>{drawStatic();placeShips();});
+MAP.on("resize",()=>{sizeOverlay();drawStatic();placeShips();});
+
+function sizeOverlay(){
+  const r=document.getElementById("stage").getBoundingClientRect();
+  svg.setAttribute("width",r.width);svg.setAttribute("height",r.height);
+  svg.setAttribute("viewBox",`0 0 ${r.width} ${r.height}`);
+}
+// the overlay viewBox must track the stage exactly, or the browser rescales the
+// SVG and every marker goes soft
+new ResizeObserver(()=>{sizeOverlay();drawStatic();placeShips();})
+  .observe(document.getElementById("stage"));
+function zoomScale(){
+  const z=MAP.getZoom();
+  return Math.max(.72,Math.min(2.3,.88+0.095*(z-7)));
+}
+
+/* ---------------- static layers (AOI / corridor / cameras / track) --------- */
+function drawStatic(){
+  if(!READY||!STATE)return;
+  GSTATIC.innerHTML="";
+  if(!noAOI()&&AOI.aoi_polygon?.length){
+    el("polygon",{class:"aoi",points:AOI.aoi_polygon.map(p=>P(p[0],p[1]).join(",")).join(" ")});
+    const cc=AOI.corridor_centreline||[];
+    if(cc.length>1)el("polyline",{class:"corridor",points:cc.map(p=>P(p[0],p[1]).join(",")).join(" ")});
+    (AOI.cameras||[]).forEach(c=>{
+      const o=P(c.lon,c.lat),R=70,a0=(c.boresight_deg-c.hfov_deg/2)*Math.PI/180,a1=(c.boresight_deg+c.hfov_deg/2)*Math.PI/180;
+      const p0=[o[0]+R*Math.sin(a0),o[1]-R*Math.cos(a0)],p1=[o[0]+R*Math.sin(a1),o[1]-R*Math.cos(a1)];
+      el("path",{class:"cam",d:`M${o[0]},${o[1]} L${p0[0]},${p0[1]} A${R},${R} 0 0 1 ${p1[0]},${p1[1]} Z`});
+      el("circle",{class:"cam-dot",cx:o[0],cy:o[1],r:3});
+    });
+  }
+  if(SEL&&SEL.track){
+    const pts=SEL.track.geometry.coordinates.map(c=>P(c[0],c[1]));
+    if(pts.length>1)el("polyline",{class:"track",points:pts.map(p=>p.join(",")).join(" ")});
+    pts.filter((_,i)=>i%3===0).forEach(p=>el("circle",{class:"fix",cx:p[0],cy:p[1],r:1.8}));
+  }
+}
+
+/* ---------------- vessel markers: build once, animate transforms ---------- */
+const MARK=new Map();            // mmsi -> {g,use,wake,halo,v,from,to,cur,moving}
+let TW={t0:0,ms:0,raf:0};
+
+function shipClass(v){return CLASSES.includes(v.ship_class)?v.ship_class:"unknown";}
+function hdgOf(v){
+  if(v.heading!=null&&v.heading<360)return v.heading;
+  if(v.cog!=null)return v.cog;
+  return 0;
+}
+function isMoving(v){return (v.sog_kn||0)>0.5 && (v.heading!=null||v.cog!=null);}
+function lerpAngle(a,b,t){let d=((b-a+540)%360)-180;return a+d*t;}
+
+function makeMarker(v){
+  const g=document.createElementNS(NS,"g");
+  g.setAttribute("class","vessel");
+  const wake=document.createElementNS(NS,"line");
+  wake.setAttribute("class","wake");wake.setAttribute("x1",0);wake.setAttribute("x2",0);
+  g.appendChild(wake);
+  const halo=document.createElementNS(NS,"circle");
+  halo.setAttribute("class","halo");halo.setAttribute("r",9);halo.style.display="none";
+  g.appendChild(halo);
+  const use=document.createElementNS(NS,"use");
+  g.appendChild(use);
+  const ttl=document.createElementNS(NS,"title");
+  g.appendChild(ttl);
+  g.addEventListener("click",e=>{e.stopPropagation();selectVessel(v.mmsi);});
+  GSHIPS.appendChild(g);
+  const m={g,use,wake,halo,ttl};
+  requestAnimationFrame(()=>g.classList.add("on"));
+  return m;
+}
+
+function styleMarker(m,v){
+  const col=COL[v.verdict]||"#8899aa", cls=shipClass(v), moving=isMoving(v);
+  m.g.setAttribute("fill",col);
+  m.use.setAttribute("href","#"+(moving?"s-"+cls:"s-stopped"));
+  // short wake astern (+Y in hull space); a speed cue, not a comet tail
+  if(moving&&(v.sog_kn||0)>4){
+    const stern=8.5, len=Math.min(10,2.5+(v.sog_kn||0)*0.42);
+    m.wake.setAttribute("y1",stern);m.wake.setAttribute("y2",stern+len);
+    m.wake.setAttribute("stroke",col);
+    m.wake.setAttribute("stroke-width",Math.min(1.7,.8+(v.sog_kn||0)*0.035));
+    m.wake.setAttribute("stroke-opacity",".22");
+    m.wake.style.display="";
+  } else m.wake.style.display="none";
+  m.halo.style.display=(SEL&&SEL.mmsi===v.mmsi)?"":"none";
+  m.ttl.textContent=`${v.name||v.mmsi} · ${v.verdict} · ${cls}`+
+    (v.sog_kn!=null?` · ${v.sog_kn.toFixed(1)} kn`:"")+
+    (v.cog!=null?` · ${Math.round(v.cog)}°`:"");
+  m.moving=moving;m.cls=cls;m.v=v;
+}
+
+function updateVessels(vessels,animate,durationMs){
+  const seen=new Set();
+  for(const v of vessels){
+    seen.add(v.mmsi);
+    const h=hdgOf(v);
+    let m=MARK.get(v.mmsi);
+    if(!m){
+      m=makeMarker(v);
+      m.from={lon:v.lon,lat:v.lat,hdg:h};
+      m.cur={lon:v.lon,lat:v.lat,hdg:h};
+    }else{
+      m.from=animate?{...m.cur}:{lon:v.lon,lat:v.lat,hdg:h};
+    }
+    m.to={lon:v.lon,lat:v.lat,hdg:h};
+    styleMarker(m,v);
+    MARK.set(v.mmsi,m);
+  }
+  for(const [mmsi,m] of MARK) if(!seen.has(mmsi)){
+    m.g.classList.remove("on");
+    const g=m.g;setTimeout(()=>g.remove(),450);
+    MARK.delete(mmsi);
+  }
+  TW.t0=performance.now();
+  TW.ms=animate?(durationMs||TICK_MS):0;
+  if(TW.raf)cancelAnimationFrame(TW.raf);
+  TW.raf=requestAnimationFrame(step);
+}
+
+function step(now){
+  const a=TW.ms>0?Math.min(1,(now-TW.t0)/TW.ms):1;
+  for(const m of MARK.values()){
+    m.cur={lon:m.from.lon+(m.to.lon-m.from.lon)*a,
+           lat:m.from.lat+(m.to.lat-m.from.lat)*a,
+           hdg:lerpAngle(m.from.hdg,m.to.hdg,a)};
+  }
+  placeShips();
+  TW.raf=(a<1)?requestAnimationFrame(step):0;
+}
+
+function placeShips(){
+  if(!READY)return;
+  const w=svg.width?.baseVal?.value||0,h=svg.height?.baseVal?.value||0,s=zoomScale();
+  for(const m of MARK.values()){
+    const c=m.cur;if(!c)continue;
+    const[x,y]=P(c.lon,c.lat);
+    if(x<-60||y<-60||x>w+60||y>h+60){m.g.style.display="none";continue;}
+    m.g.style.display="";
+    const sc=s*(SHIP_SCALE[m.cls]||.9)*((m.v.verdict!=="TRUSTED"&&m.v.verdict!=="ABSTAIN")?1.3:1);
+    const rot=m.moving?c.hdg:0;
+    m.g.setAttribute("transform",
+      `translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${sc.toFixed(3)})`);
+  }
+}
+function resetShips(){for(const m of MARK.values())m.g.remove();MARK.clear();}
+
+// Chrome pauses requestAnimationFrame in a hidden tab, so a tween started
+// before the tab was backgrounded is frozen mid-flight. Snap to truth on
+// return rather than resuming a stale interpolation.
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState!=="visible")return;
+  for(const m of MARK.values())if(m.to)m.cur={...m.to};
+  TW.ms=0;placeShips();
+});
+
+/* ---------------- sidebar ------------------------------------------------- */
+function drawQueue(){
+  const q=STATE.queue||{ranked:[],abstain:[]};
+  const row=r=>`<div class="qrow" data-m="${r.mmsi}"><span><span class="tag t-${r.verdict}">${r.verdict.replace(/_/g," ")}</span>${r.gap_class?` <span class="refs">gap:${r.gap_class}</span>`:""}</span>
+     <span class="r">${r.mmsi} · p ${r.posterior_p.toFixed(3)} · ${r.observability}</span></div>`;
+  document.getElementById("queue").innerHTML=
+    `<h3>Ranked — findings (${q.ranked.length})</h3>`+(q.ranked.map(row).join("")||`<div class="empty">nothing flagged in this window</div>`)+
+    `<h3 style="margin-top:14px;color:var(--abstain)">Abstain — needs a human (${q.abstain.length})</h3>`+(q.abstain.map(row).join("")||`<div class="empty">none</div>`);
+  document.querySelectorAll("#queue .qrow").forEach(r=>r.addEventListener("click",()=>selectVessel(+r.dataset.m)));
+}
+function dbc(v){return v>.05?"pos":v<-.05?"neg":"zero";}
+function termRow(t){return `<div class="term"><span class="db ${dbc(t.db)}">${t.db>0?"+":""}${t.db.toFixed(0)}</span>
+  <span>${t.summary}${t.refs&&t.refs.length?` <span class="refs">[${t.refs.length} raw]</span>`:""}</span></div>`;}
+
+async function selectVessel(mmsi,silent){
+  const[card,tr,ex]=await Promise.all([j(`/api/vessels/${mmsi}/card`),j(`/api/vessels/${mmsi}/track`),
+    j(`/api/vessels/${mmsi}/explain`).catch(()=>({text:"",rendered_by:"—"}))]);
+  const prev=SEL?SEL.mmsi:null;
+  SEL={mmsi,card,track:tr,ex};
+  if(prev!=null&&MARK.has(prev))MARK.get(prev).halo.style.display="none";
+  if(MARK.has(mmsi))MARK.get(mmsi).halo.style.display="";
+  drawStatic();
+  const terms=[...card.observations,...card.inferences,...(card.hypotheses||[])];
+  document.getElementById("card").innerHTML=`
+   <div class="head"><span class="tag t-${card.verdict}">${card.verdict.replace(/_/g," ")}</span>
+     <span class="r" style="color:var(--muted)"> &nbsp;${mmsi} · ${card.posterior_db.toFixed(0)} dB · p ${card.posterior_p.toFixed(3)} · obs ${card.observability}</span>
+     <div class="headline">${card.headline}</div>
+     <div class="expl">${ex.text||""} <span class="refs">(${ex.rendered_by})</span></div></div>
+   ${terms.length?`<div class="grp"><h3>Evidence</h3>${terms.map(termRow).join("")}</div>`:""}
+   <div class="grp"><h3>Considered &amp; rejected</h3>${card.considered_and_rejected.map(h=>`<div class="rej"><b>${h.key.replace(/_/g," ")}</b> — ${h.why}</div>`).join("")}</div>
+   <div class="grp"><h3>Limits</h3>${card.limits.map(l=>`<div class="lim">▸ ${l}</div>`).join("")}</div>
+   <div class="meta">decision: ${card.decision_row}<br>${card.family_caps_applied?.length?"family caps: "+JSON.stringify(card.family_caps_applied)+"<br>":""}
+     weights ${card.weights_hash}<br>inputs ${card.inputs_digest}<br>code v${card.code_version}</div>`;
+  if(!silent)document.getElementById("card").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function renderMarks(ev){
+  document.getElementById("marks").innerHTML=(ev||[]).map(m=>`<div class="mark" style="left:${(m.fraction*100).toFixed(1)}%" title="${m.mmsi} → ${m.to}"></div>`).join("");
+}
+function setHeader(h){
+  let src,col;
+  if(h.is_live){src=h.live_feed?.connected?"● LIVE — aisstream.io":"○ LIVE — connecting…";col="#3fb37f";}
+  else if(h.is_golden){src="■ RECORDED AIS CAPTURE";col="#7cc8ff";}
+  else{src="◆ SYNTHETIC SCENARIO";col="#e6a93c";}
+  const extra=h.is_live?`${h.live_feed?.n_vessels||0} tracked · ${h.live_feed?.msg_count||0} msgs`
+    :(h.window_meta?.source?h.window_meta.source+" · ":"")+`window ${new Date(T0).toISOString().slice(11,16)}–${new Date(T1).toISOString().slice(11,16)}Z`;
+  document.getElementById("maphdr").innerHTML=`<b style="color:${col}">${src}</b> · ${STATE.vessels.length} contacts · ${extra}`;
+}
+
+async function loadState(animate,durMs){
+  STATE=await j("/api/state");
+  const rp=STATE.replay,h=STATE.health;
+  T0=Date.parse(rp.t_start);T1=Date.parse(rp.t_end);
+  document.getElementById("seek").value=Math.round(rp.fraction*1000);
+  document.getElementById("seek").disabled=h.is_live;
+  document.getElementById("play").style.opacity=h.is_live?.3:1;
+  document.getElementById("rate").value=String(rp.rate);
+  document.getElementById("tlabel").textContent=rp.t.slice(11,19)+"Z";
+  renderMarks(rp.events);
+  if(!rp.events||!rp.events.length)j("/api/replay/events").then(d=>renderMarks(d.events)).catch(()=>{});
+  setHeader(h);
+  if(SEL){try{await selectVessel(SEL.mmsi,true);}catch{SEL=null;}}
+  if(FIT){FIT=false;const b=boundsOf();MAP.fitBounds([[b.w,b.s],[b.e,b.n]],{padding:70,duration:0,maxZoom:13});}
+  updateVessels(STATE.vessels,!!animate,durMs);
+  drawStatic();drawQueue();
+}
+function boundsOf(){
+  let b={w:1e9,s:1e9,e:-1e9,n:-1e9};
+  const acc=(x,y)=>{b.w=Math.min(b.w,x);b.e=Math.max(b.e,x);b.s=Math.min(b.s,y);b.n=Math.max(b.n,y);};
+  if(isLive()&&AOI.live_bbox){const[w,s,e,n]=AOI.live_bbox;acc(w,s);acc(e,n);return b;}
+  if(!noAOI())(AOI.aoi_polygon||[]).forEach(p=>acc(p[0],p[1]));
+  (STATE.vessels||[]).forEach(v=>acc(v.lon,v.lat));
+  if(b.w>1e8)return {w:30.2,s:45.6,e:31.9,n:46.9};
+  return b;
+}
+
+/* ---------------- playback ----------------------------------------------- */
+function stopPlay(){if(PLAY){clearInterval(PLAY);PLAY=null;}document.getElementById("play").textContent="▶";}
+async function seekFrac(f){
+  const t=new Date(T0+(T1-T0)*Math.max(0,Math.min(1,f))).toISOString().replace(/\.\d+Z$/,"Z");
+  await j(`/api/replay/seek?t=${encodeURIComponent(t)}`,{method:"POST"});await loadState(false);
+}
+document.getElementById("play").addEventListener("click",async()=>{
+  if(PLAY){stopPlay();await j("/api/replay/play?playing=false",{method:"POST"});return;}
+  document.getElementById("play").textContent="⏸";
+  const rate=+document.getElementById("rate").value;
+  await j(`/api/replay/play?playing=true&rate=${rate}`,{method:"POST"});
+  let last=performance.now();
+  PLAY=setInterval(async()=>{
+    const now=performance.now(),dt=Math.min(3,(now-last)/1000);last=now;
+    try{
+      const s=await j(`/api/replay/tick?wall_seconds=${dt.toFixed(3)}`,{method:"POST"});
+      STATE.vessels=s.vessels;STATE.queue=s.queue;STATE.replay={...STATE.replay,...s};
+      document.getElementById("seek").value=Math.round(s.fraction*1000);
+      document.getElementById("tlabel").textContent=s.t.slice(11,19)+"Z";
+      if(SEL){try{await selectVessel(SEL.mmsi,true);}catch{}}
+      updateVessels(s.vessels,true,TICK_MS*1.25);   // tween slightly past the next tick
+      drawQueue();
+      if(!s.playing)stopPlay();
+    }catch{}
+  },TICK_MS);
+});
+document.getElementById("rate").addEventListener("change",e=>j(`/api/replay/play?playing=${!!PLAY}&rate=${e.target.value}`,{method:"POST"}));
+document.getElementById("seek").addEventListener("input",stopPlay);
+document.getElementById("seek").addEventListener("change",e=>seekFrac(e.target.value/1000));
+window.addEventListener("resize",()=>{sizeOverlay();drawStatic();placeShips();});
+
+async function loadScenario(name){
+  stopPlay();if(POLL){clearInterval(POLL);POLL=null;}
+  await j(`/api/replay/load?scenario=${encodeURIComponent(name)}`,{method:"POST"});
+  AOI=await j("/api/aoi");
+  document.querySelectorAll("#scenarios button[data-s]").forEach(b=>b.classList.toggle("active",b.dataset.s===name));
+  SEL=null;FIT=true;resetShips();document.getElementById("card").innerHTML="";
+  await loadState(false);
+  if(STATE.health.is_live)POLL=setInterval(()=>loadState(true,4000).catch(()=>{}),4000);
+}
+
+function buildShipLegend(){
+  const names={cargo:"cargo",tanker:"tanker",passenger:"passenger",hsc:"high-speed",tug:"tug",
+               fishing:"fishing",military:"military",pleasure:"pleasure",special:"special",other:"other",unknown:"unknown"};
+  document.getElementById("shiplegend").innerHTML=CLASSES.map(c=>
+    `<div><svg width="15" height="18" viewBox="-7 -14 14 26"><g fill="#93a7b8" stroke="#080c11" stroke-width=".8">
+       <use href="#s-${c}"/></g></svg><span>${names[c]}</span></div>`).join("")+
+    `<div><svg width="15" height="18" viewBox="-7 -14 14 26"><g fill="#93a7b8" stroke="#080c11" stroke-width=".8">
+       <use href="#s-stopped"/></g></svg><span>stopped</span></div>`;
+}
+
+// Boot immediately. MAP.project() is usable as soon as the Map is constructed,
+// so the tactical overlay must NOT wait on map.on('load') — that event only
+// fires after the first full basemap tile render, which can be seconds on a
+// cold CDN and would leave the operator staring at an empty screen.
+(async function boot(){
+  READY=true;sizeOverlay();buildShipLegend();
+  try{
+    const h=await j("/api/health");
+    document.getElementById("scenarios").innerHTML=
+      h.scenarios.map(s=>`<button data-s="${s}">${s}</button>`).join("")+
+      `<button onclick="window.open('/api/validation/report','_blank')">validation ↗</button>`+
+      `<button onclick="window.open('/about/provenance','_blank')">provenance ↗</button>`;
+    document.querySelectorAll("#scenarios button[data-s]").forEach(b=>b.addEventListener("click",()=>loadScenario(b.dataset.s)));
+    await loadScenario(h.scenario);
+  }catch(e){
+    document.getElementById("maphdr").innerHTML=
+      `<b style="color:var(--fab)">BACKEND UNREACHABLE</b> · ${e.message}`;
+    throw e;
+  }
+})();
+// basemap arrives later; realign the overlay once it does
+MAP.on("load",()=>{sizeOverlay();drawStatic();placeShips();});
+</script>
+</body>
+</html>

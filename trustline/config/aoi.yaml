@@ -1,0 +1,40 @@
+# Area of interest: Greater Odesa approaches, Black Sea.
+name: odesa_approach
+
+aoi_polygon:
+  - [30.20, 46.90]
+  - [31.90, 46.90]
+  - [31.90, 45.60]
+  - [30.20, 45.60]
+  - [30.20, 46.90]
+
+# Declared shipping corridor (Odesa -> Bosphorus approach leg). Ukrainian Navy /
+# USPA corridor declarations — used for the map and the DEFENSIVE_SILENCE test.
+corridor:
+  id: odesa_bosphorus_nw
+  centreline:
+    - [30.75, 46.45]
+    - [31.10, 46.10]
+    - [31.50, 45.75]
+  buffer_nm: 8
+
+# Synthetic camera sites (§7.6 — geometry real, photons simulated).
+cameras:
+  - id: CAM_ODESA_S
+    lat: 46.4200
+    lon: 30.7400
+    height_amsl_m: 42.0
+    boresight_deg: 135.0
+    hfov_deg: 55.0
+    image_width_px: 1920
+    image_height_px: 1080
+    sigma_calib_deg: 0.3
+  - id: CAM_PIVDENNYI
+    lat: 46.6200
+    lon: 31.0100
+    height_amsl_m: 30.0
+    boresight_deg: 180.0
+    hfov_deg: 50.0
+    image_width_px: 1920
+    image_height_px: 1080
+    sigma_calib_deg: 0.35

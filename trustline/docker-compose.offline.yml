@@ -1,0 +1,15 @@
+# Offline profile (§12 offline test). No egress; the full demo must complete
+# from recorded data with the network cable pulled (P6).
+services:
+  api:
+    build: ./backend
+    environment:
+      NETWORK_MODE: offline
+      LIVE: 0
+      TRUSTLINE_CONFIG_DIR: /app/config
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data:ro
+    ports: ["8000:8000"]
+    command: uvicorn trustline.api.app:app --host 0.0.0.0 --port 8000
+    network_mode: none

@@ -1,0 +1,32 @@
+# Single-host profile (§2). Postgres+PostGIS and Redis are provisioned for the
+# DDL in project-build.md §4; this build's demo runs entirely in-process from
+# recorded windows, so the API does not require them to serve the scrubber demo.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: trustline
+      POSTGRES_USER: trustline
+      POSTGRES_PASSWORD: trustline
+    ports: ["5432:5432"]
+    volumes:
+      - ./data/pg:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  api:
+    build: ./backend
+    environment:
+      NETWORK_MODE: ${NETWORK_MODE:-offline}
+      FEATHERLESS_API_KEY: ${FEATHERLESS_API_KEY:-}
+      LIVE: ${LIVE:-0}
+      AISSTREAM_API_KEY: ${AISSTREAM_API_KEY:-}
+      TRUSTLINE_CONFIG_DIR: /app/config
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data
+    ports: ["8000:8000"]
+    command: uvicorn trustline.api.app:app --host 0.0.0.0 --port 8000
+    depends_on: [db, redis]

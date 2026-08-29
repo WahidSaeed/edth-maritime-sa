@@ -1,0 +1,25 @@
+# SYNTHETIC transit manifest (§4.1 transit_manifest, §5.2 T4a).
+# Reconstructed in the shape of published USPA arrival/departure notices —
+# NOT the real caravan plan. provenance is always 'synthetic:uspa_public'.
+# This is the cooperative-track source that makes DEFENSIVE_SILENCE *evidence*
+# (a declared vessel going quiet in its own corridor) rather than inference.
+corridor_id: odesa_bosphorus_nw
+declarations:
+  - mmsi: 273100001
+    vessel_name: SYNTH BULK ODESSA
+    declared_from: "2026-07-19T18:00:00Z"
+    declared_until: "2026-07-20T06:00:00Z"
+    direction: OUTBOUND
+    port: Chornomorsk
+  - mmsi: 273100104
+    vessel_name: SYNTH GRAIN CARRIER
+    declared_from: "2026-07-19T17:00:00Z"
+    declared_until: "2026-07-20T02:00:00Z"
+    direction: OUTBOUND
+    port: Pivdennyi
+  - mmsi: 273300005
+    vessel_name: SYNTH TANKER QUIET
+    declared_from: "2026-07-19T19:00:00Z"
+    declared_until: "2026-07-20T05:00:00Z"
+    direction: INBOUND
+    port: Odesa
