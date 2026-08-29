@@ -132,166 +132,6 @@ def neighbourhood_test(
 
 
 # --------------------------------------------------------------------------
-# Neighbourhood independence + anisotropy -- two guards the raw (k, n) count
-# cannot see on its own.
-# --------------------------------------------------------------------------
-
-# Below this many flag-independent peers, the independence filter would be
-# scoring on too few witnesses to mean anything -- fall back to the full set
-# and say so, rather than report a confident number off 2 or 3 hulls.
-_INDEPENDENCE_MIN_PEERS = 5
-# Resultant length of the anomalous peers' bearing vectors, above which they
-# read as clustered in one direction rather than spread around the compass.
-# 0.6 corresponds to roughly a 90-100 degree spread, well inside "one shore
-# jammer's shadow" and well outside "basin-wide ambient denial".
-_ANISOTROPY_RESULTANT = 0.6
-# Anisotropy is only checked once there are enough anomalous peers for a
-# bearing spread to mean anything; below this a "cluster" is just noise.
-_ANISOTROPY_MIN_ANOMALOUS = 4
-
-
-@dataclass(frozen=True, slots=True)
-class PeerObservation:
-    """One nearby track, as seen for the neighbourhood test.
-
-    ``same_flag`` is the closest thing AIS gives us for free to "same
-    operator" -- the messages carry no operator field, but the MMSI's MID
-    prefix decodes to a flag state (:func:`maritime_sa.identity.mmsi_flag`).
-    It is a proxy, not a guarantee: a shared flag does not prove a shared
-    fleet, and a different flag does not disprove one. It is still better
-    than treating every hull in range as an independent witness.
-    """
-
-    mmsi: int
-    anomalous: bool
-    bearing_from_suspect_deg: float
-    same_flag: bool
-
-
-@dataclass(frozen=True, slots=True)
-class NeighbourhoodAssessment:
-    """A neighbourhood test, plus the two guards above.
-
-    ``result`` is exactly :func:`neighbourhood_test` run on the peer set this
-    assessment actually used -- the independence filter and radius may have
-    already changed which peers those are; nothing downstream needs to
-    re-derive ``k``/``n``.
-    """
-
-    result: NeighbourhoodResult
-    n_peers_seen: int
-    independence_ok: bool
-    dropped_same_flag: int
-    anisotropic: bool
-    resultant_length: float | None
-    # Set by the caller after the fact (see pipeline._neighbourhood_for): this
-    # function only detects anisotropy, it does not itself go back for a wider
-    # look -- that means re-querying the feed, which is the caller's job.
-    radius_widened: bool = False
-
-    def to_dict(self) -> dict[str, Any]:
-        d = self.result.to_dict()
-        d.update(
-            {
-                "n_peers_seen": self.n_peers_seen,
-                "independence_ok": self.independence_ok,
-                "dropped_same_flag": self.dropped_same_flag,
-                "anisotropic": self.anisotropic,
-                "resultant_length": None if self.resultant_length is None else round(self.resultant_length, 3),
-                "radius_widened": self.radius_widened,
-            }
-        )
-        return d
-
-
-def _resultant_length(bearings_deg: Sequence[float]) -> float:
-    """Length in [0, 1] of the mean unit vector of a set of bearings.
-
-    0 = bearings spread evenly around the compass (ambient). Close to 1 = all
-    bearings point the same way (one directional source, e.g. a jammer).
-    """
-
-    if not bearings_deg:
-        return 0.0
-    rad = np.radians(np.asarray(bearings_deg, dtype=float))
-    return float(math.hypot(np.mean(np.cos(rad)), np.mean(np.sin(rad))))
-
-
-def neighbourhood_assessment(
-    peers: Sequence[PeerObservation],
-    *,
-    p_ambient: float,
-    p_background: float = 0.05,
-    radius_widened: bool = False,
-) -> NeighbourhoodAssessment:
-    """Independence-filtered, anisotropy-aware wrapper around :func:`neighbourhood_test`.
-
-    Two failure modes the plain binomial count cannot see:
-
-    * **peer independence** -- if several of the "confirming" neighbours
-      share the suspect's flag state, they may be one operator's fleet
-      behaving alike rather than independent evidence that the environment
-      is degrading everyone. Peers sharing the suspect's flag are dropped
-      before counting, unless doing so would leave too few peers to say
-      anything (:data:`_INDEPENDENCE_MIN_PEERS`), in which case the full set
-      is used and ``independence_ok`` records the fallback.
-    * **anisotropy** -- when the naive count is about to call a hull
-      ISOLATED (few peers confirm the anomaly), a shore-based jammer can
-      still be the true cause if those few confirming peers all sit in one
-      bearing sector from the suspect rather than spreading around it: that
-      clustering means a narrow-radius look may simply have missed the rest
-      of the jammer's footprint. This function only reports the clustering
-      (``anisotropic``); the caller decides whether to re-run at a wider
-      radius before trusting an ISOLATED (incriminating) result -- widening
-      is a data-gathering decision that belongs with whatever holds the
-      feed, not with this pure function. A REGIONAL read is not re-checked
-      this way: real regional denial sits along a coastline or basin edge,
-      so anisotropy there is ordinary geography, not a jammer's signature.
-    """
-
-    independent = [p for p in peers if not p.same_flag]
-    dropped = len(peers) - len(independent)
-
-    # The filter's job is to drop correlated NOISE, not the only evidence
-    # there is. If a real regional denial affects one flag state's traffic
-    # more than others -- plausible in a basin with lane-level flag
-    # segregation -- excluding "same flag as the suspect" throws away the
-    # anomalous cohort itself and leaves only unaffected bystanders of other
-    # flags, manufacturing a false ISOLATED reading out of ships that were
-    # never in the affected zone. Trust the filtered set only if it still
-    # retains at least half of the anomalous peers seen; otherwise the
-    # exclusion is destroying signal, not correlated noise, and the full set
-    # is used instead.
-    total_anomalous = sum(1 for p in peers if p.anomalous)
-    kept_anomalous = sum(1 for p in independent if p.anomalous)
-    independence_ok = len(independent) >= _INDEPENDENCE_MIN_PEERS and (
-        total_anomalous == 0 or kept_anomalous >= total_anomalous / 2.0
-    )
-    used = independent if independence_ok else list(peers)
-
-    k = sum(1 for p in used if p.anomalous)
-    n = len(used)
-    result = neighbourhood_test(k, n, p_ambient=p_ambient, p_background=p_background)
-
-    anomalous_bearings = [p.bearing_from_suspect_deg for p in used if p.anomalous]
-    resultant = None
-    anisotropic = False
-    if len(anomalous_bearings) >= _ANISOTROPY_MIN_ANOMALOUS:
-        resultant = _resultant_length(anomalous_bearings)
-        anisotropic = resultant > _ANISOTROPY_RESULTANT
-
-    return NeighbourhoodAssessment(
-        result=result,
-        n_peers_seen=len(peers),
-        independence_ok=independence_ok,
-        dropped_same_flag=dropped,
-        anisotropic=anisotropic,
-        resultant_length=resultant,
-        radius_widened=radius_widened,
-    )
-
-
-# --------------------------------------------------------------------------
 # Synthetic-track fingerprints (cheap, pure statistics, demo-safe)
 # --------------------------------------------------------------------------
 
@@ -668,9 +508,6 @@ def assess_gnss(
     identity_history: list[tuple[str, str, str]] | None = None,   # (name, flag, callsign) over time
     neighbourhood_k: int | None = None,
     neighbourhood_n: int | None = None,
-    neighbourhood_independence_ok: bool = True,
-    neighbourhood_anisotropic: bool = False,
-    neighbourhood_radius_widened: bool = False,
     interference: InterferenceSample | None = None,
     cam: Camera | None = None,
     eo_track: EoTrack | None = None,
@@ -900,35 +737,27 @@ def assess_gnss(
         p_amb = interference.mean if interference is not None else 0.6
         nb = neighbourhood_test(neighbourhood_k, neighbourhood_n, p_ambient=max(p_amb, 0.3))
         cls = AnomalyClass.FROZEN_POSITION  # jamming-caused class
-        guard_note = ""
-        if not neighbourhood_independence_ok:
-            guard_note += " (too few flag-independent peers -- fell back to the full, unfiltered set)"
-        if neighbourhood_radius_widened:
-            guard_note += " (anomalous peers were directionally clustered -- re-checked at 2x radius)"
         rejected.append(
             RejectedHypothesis(
                 "ambient GNSS denial explains this position"
                 if nb.llr_db >= 0
                 else "this hull is an isolated spoofer",
                 f"{nb.k} of {nb.n} independent nearby tracks degraded "
-                f"(binomial LLR {nb.llr_db:+.1f} dB against p_ambient={nb.p_ambient:.2f}){guard_note}",
-                {**nb.to_dict(), "independence_ok": neighbourhood_independence_ok,
-                 "anisotropic": neighbourhood_anisotropic, "radius_widened": neighbourhood_radius_widened},
+                f"(binomial LLR {nb.llr_db:+.1f} dB against p_ambient={nb.p_ambient:.2f})",
+                nb.to_dict(),
             )
         )
-        nb_prov = {**nb.to_dict(), "independence_ok": neighbourhood_independence_ok,
-                   "anisotropic": neighbourhood_anisotropic, "radius_widened": neighbourhood_radius_widened}
         if nb.llr_db >= 0:
             terms.append(
                 _term(cls, "NEIGHBOURHOOD_ISOLATED",
-                      f"neighbourhood: only {nb.k}/{nb.n} nearby tracks degraded (isolated){guard_note}",
-                      round(nb.llr_db, 1), **nb_prov)
+                      f"neighbourhood: only {nb.k}/{nb.n} nearby tracks degraded (isolated)",
+                      round(nb.llr_db, 1), **nb.to_dict())
             )
         else:
             terms.append(
                 _term(cls, "NEIGHBOURHOOD_REGIONAL",
-                      f"neighbourhood: {nb.k}/{nb.n} nearby tracks degrading together (ambient denial){guard_note}",
-                      round(nb.llr_db, 1), **nb_prov)
+                      f"neighbourhood: {nb.k}/{nb.n} nearby tracks degrading together (ambient denial)",
+                      round(nb.llr_db, 1), **nb.to_dict())
             )
 
     # --- ambient field annotation ---------------------------
