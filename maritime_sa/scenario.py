@@ -513,7 +513,21 @@ def _in_nw_vignette_pocket(lat: float, lon: float) -> bool:
     return 45.35 <= lat <= 46.95 and 29.9 <= lon <= 31.85
 
 
-def _interference_field() -> InterferenceField:
+def _interference_field(
+    t0: float | None = None, t1: float | None = None, step_s: float = 900.0,
+    *, nw_footprint: bool = True,
+) -> InterferenceField:
+    """The ambient field over a time span.
+
+    The span is a parameter because an observation is stamped with the instant
+    it was made: a field laid down over the seeded scene's six hours samples as
+    "unknown" anywhere else on the clock, which is correct behaviour and the
+    reason the demo month asks for its own span. The defaults reproduce the
+    seeded scene exactly.
+    """
+
+    t0 = BASE_T if t0 is None else t0
+    t1 = (BASE_T + WINDOW_S + 3600) if t1 is None else t1
     field = InterferenceField()
 
     # --- basin-wide GNSS-interference climatology --------------------
@@ -536,40 +550,44 @@ def _interference_field() -> InterferenceField:
                     if eastern
                     else CellObs(behavioural_frac_frozen=0.05, prior_climatology=0.12)
                 )
-                step = BASE_T
-                while step <= BASE_T + WINDOW_S + 3600:
+                step = t0
+                while step <= t1:
                     field.observe(clat, clon, step, obs)
-                    step += 15 * 60
+                    step += step_s
             clon += 0.5
         clat += 0.5
 
     # --- the tuned NW-shelf footprint: ~14 tracks inside degrade together --
-    lat0, lat1 = 45.70, 46.25
-    lon0, lon1 = 30.50, 31.20
-    lat = lat0
-    while lat <= lat1:
-        lon = lon0
-        while lon <= lon1:
-            step = BASE_T
-            while step <= BASE_T + WINDOW_S + 3600:
-                field.observe(
-                    lat, lon, step,
-                    CellObs(
-                        adsb_frac_low_nic=0.72,
-                        adsb_aircraft_count=11,
-                        ais_frac_utc_ge60=0.63,
-                        ais_reception_count=34,
-                        behavioural_frac_frozen=0.55,
-                        prior_climatology=0.35,
-                    ),
-                )
-                step += 15 * 60
-            lon += 0.25
-        lat += 0.25
+    # Optional, because a denial region that is always on is scenery rather
+    # than an event: the demo month lays it down only on the day the jamming
+    # cluster is there to be exculpated by it.
+    if nw_footprint:
+        lat0, lat1 = 45.70, 46.25
+        lon0, lon1 = 30.50, 31.20
+        lat = lat0
+        while lat <= lat1:
+            lon = lon0
+            while lon <= lon1:
+                step = t0
+                while step <= t1:
+                    field.observe(
+                        lat, lon, step,
+                        CellObs(
+                            adsb_frac_low_nic=0.72,
+                            adsb_aircraft_count=11,
+                            ais_frac_utc_ge60=0.63,
+                            ais_reception_count=34,
+                            behavioural_frac_frozen=0.55,
+                            prior_climatology=0.35,
+                        ),
+                    )
+                    step += step_s
+                lon += 0.25
+            lat += 0.25
     # a calm cell well NE of the footprint, where the lone spoofer sits
-    for step_i in range(0, int((WINDOW_S + 3600) / 900) + 1):
+    for step_i in range(0, int((t1 - t0) / step_s) + 1):
         field.observe(
-            46.62, 31.35, BASE_T + step_i * 900,
+            46.62, 31.35, t0 + step_i * step_s,
             CellObs(adsb_frac_low_nic=0.03, adsb_aircraft_count=9,
                     ais_frac_utc_ge60=0.02, ais_reception_count=25,
                     behavioural_frac_frozen=0.02, prior_climatology=0.05),
