@@ -14,5 +14,7 @@ data/pg/
 data/golden/*.ndjson
 data/golden/*.meta.json
 data/fixtures/marine_cadastre/
+# live capture: ~60 rows/s, so hundreds of MB per run
+data/live/
 !data/golden/.gitkeep
 !data/fixtures/.gitkeep
