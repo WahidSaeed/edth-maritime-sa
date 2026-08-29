@@ -24,6 +24,7 @@ import json
 import sys
 
 from .forensic import EXPORTS
+from .pdfcard import write_card_pdf
 from .pipeline import evidence_card, run_forensic, run_watch
 from .retro import run_month_retro, run_retro
 from .scenario import (
@@ -91,6 +92,18 @@ def _demo(args: argparse.Namespace) -> int:
     cards = args.cards or [q.contact_id for q in pr.queue[:3]]
     for cid in cards:
         print("\n" + evidence_card(result, cid))
+    if args.card_pdf:
+        # Same cards, same text, one file each -- what gets attached to the
+        # escalation mail. The filename carries the scene instant, so two
+        # exports of one hull from different windows do not overwrite.
+        for cid in cards:
+            try:
+                print(f"  wrote {write_card_pdf(result, cid, args.card_pdf)}")
+            except KeyError:
+                # `--cards` takes ids on trust and the text card tolerates an
+                # unknown one; exporting a page about a hull that was not in
+                # the window would not be tolerable, so say so and continue.
+                print(f"  no PDF for {cid}: not a contact in this window")
 
     if args.json:
         print("\n--- JSON ---")
@@ -229,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
 
     d = sub.add_parser("demo", help="run watch mode (seeded by default; --live / --at for real data)")
     d.add_argument("--cards", nargs="*", help="contact ids to print evidence cards for")
+    d.add_argument("--card-pdf", metavar="DIR",
+                   help="also write each printed card to DIR as a PDF")
     d.add_argument("--json", action="store_true")
     d.add_argument("--live", action="store_true", help="build the scene from live feeds instead")
     d.add_argument("--at", metavar="WHEN",

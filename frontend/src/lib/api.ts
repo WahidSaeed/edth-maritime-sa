@@ -51,6 +51,17 @@ export const getTrack = (contactId: string, at: At = null) =>
 export const probeInterference = (lat: number, lon: number, at: At = null) =>
   get<InterferenceSample>(`/interference${withAt(at, `lat=${lat}&lon=${lon}`)}`);
 
+/**
+ * The operator card as a PDF, for escalation off the console.
+ *
+ * A URL rather than a fetch: the browser's own download machinery honours the
+ * `Content-Disposition` filename the API sets, which carries the scene
+ * instant. Rebuilding that name here would be a second place for it to drift
+ * from the window the card was actually computed in.
+ */
+export const cardPdfUrl = (contactId: string, at: At = null) =>
+  `${BASE}/contacts/${encodeURIComponent(contactId)}/evidence.pdf${withAt(at)}`;
+
 export async function getForensic(exportShape?: string): Promise<ForensicPackage> {
   const q = exportShape ? `?export=${encodeURIComponent(exportShape)}` : "";
   const res = await fetch(`${BASE}/forensic/incident${q}`, { method: "POST", cache: "no-store" });

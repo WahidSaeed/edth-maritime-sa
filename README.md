@@ -18,7 +18,9 @@ Two modes over one data model:
   warnings, an independent GNSS‑interference field, and a degraded/adversarial
   AIS picture into a **ranked queue of contacts of concern**, each with an
   evidence card: track, indicators, an additive‑decibel confidence ledger, and
-  the *cheapest sufficient* protective action.
+  the *cheapest sufficient* protective action. Any card exports to a
+  one‑file **PDF** — same text, stamped with the scene instant and the
+  weights hash — for the escalation that leaves the console.
 
   > **No EO/thermal in the live picture.** There is no public feed for coastal
   > EO sites on this coast, so EO contacts exist **only in the seeded
@@ -57,6 +59,7 @@ pip install -e ".[dev]"
 
 maritime-sa demo                 # watch queue + evidence cards for the seeded scenario
 maritime-sa demo --cards EO-FAST-01 AIS-273345001
+maritime-sa demo --cards EO-FAST-01 --card-pdf out/   # each card as a PDF too
 maritime-sa forensic --export underwriter
 maritime-sa retro                # retro-validation metrics
 maritime-sa serve                # FastAPI on http://127.0.0.1:8000  (/docs)

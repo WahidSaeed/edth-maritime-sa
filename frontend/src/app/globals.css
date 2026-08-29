@@ -108,6 +108,21 @@ button {
 button:hover {
   border-color: var(--accent);
 }
+/* A link that has to sit in a row of buttons -- the PDF export is a plain
+   <a download> so the browser names the file from Content-Disposition. */
+a.btn {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+  text-decoration: none;
+}
+a.btn:hover {
+  border-color: var(--accent);
+}
 button.active {
   background: var(--accent);
   border-color: var(--accent);

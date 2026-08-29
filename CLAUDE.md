@@ -27,6 +27,7 @@ Python core:
 ```bash
 maritime-sa demo                          # seeded scenario: watch queue + verdicts
 maritime-sa demo --cards AIS-271000999    # evidence card for named contacts
+maritime-sa demo --cards AIS-271000999 --card-pdf out/   # the same cards, as PDFs
 maritime-sa demo --live --listen 2m       # live feeds (needs AISSTREAM_API_KEY)
 maritime-sa demo --at 2026-03-14T02:00Z   # archived window from the replay store
 maritime-sa record --for 30m              # append live AIS to the replay store
@@ -134,6 +135,12 @@ Ingest → tracks → fusion → ledger → queue, assembled in `pipeline.run_wa
   under the GIL and a container probe can thrash the process it is testing.
 - **`webmap.py`** — the only place `Scene`/`WatchResult` becomes GeoJSON for the
   console. Frontend map layers read the property names it emits.
+- **`pdfcard.py`** — the operator card as a PDF, for escalation off the
+  console (`GET /contacts/{id}/evidence.pdf`, `demo --card-pdf`). A
+  dependency-free PDF 1.4 writer over the base-14 Courier face: no wheel in
+  the offline install path, no font embedding, and monospace keeps the ASCII
+  ledger table aligned. The body is `evidence_card()`'s own text verbatim —
+  see the invariant below.
 
 Frontend: `useWatchScene` fetches through `lib/api.ts` → the proxy route
 `app/backend/[...path]/route.ts` → FastAPI (the browser never calls the API
@@ -166,6 +173,13 @@ read that file first — the failure message says what the rule is protecting.
   as its own row in the card and the ledger table, because a discount that
   shrank silently between the term list and the total is what destroys a
   witness.
+- **An export re-renders nothing.** `pdfcard.py` paginates
+  `evidence_card()`'s string; it does not rebuild the ledger from
+  `queue_item`. A second renderer is a second chance to disagree with the
+  first, and the disagreement that matters is the one above — a clamp row or
+  a `considered_and_rejected` entry present on screen and missing from the
+  document someone escalates with. Any future export shape inherits the card,
+  not a copy of its logic.
 - **Synthetic-motion tests only apply to a hull that is underway on a
   high-rate feed** (`UNDERWAY_MIN_SOG_KN`, `UNDERWAY_MIN_DISPLACEMENT_M`,
   `HIGH_RATE_MAX_MEDIAN_DT_S` in `spoofing.py`). A moored ship legitimately has

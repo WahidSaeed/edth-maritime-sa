@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getEvidence } from "@/lib/api";
+import { cardPdfUrl, getEvidence } from "@/lib/api";
 import type { EvidenceResponse } from "@/lib/types";
 import { actionLabel, clock, duration, pct } from "@/lib/format";
 import { INDICATOR_LABEL } from "@/lib/layers";
@@ -35,6 +35,14 @@ export default function EvidenceDrawer({
     <div className="drawer">
       <div className="hd">
         <h2>{c?.name || contactId}</h2>
+        <a
+          className="btn"
+          href={cardPdfUrl(contactId, at ?? null)}
+          download
+          title="Download this operator card as a PDF"
+        >
+          PDF
+        </a>
         <button onClick={onClose}>Close</button>
       </div>
       <div className="body">

@@ -30,6 +30,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from .forensic import EXPORTS
 from .month import (
@@ -41,6 +42,7 @@ from .month import (
     day_for,
     month_days,
 )
+from .pdfcard import card_filename, card_pdf
 from .pipeline import WatchResult, evidence_card, run_forensic, run_watch
 from .scenario import (
     build_archive_scene,
@@ -523,6 +525,36 @@ def contact_evidence(contact_id: str, at: float | None = Query(None, description
         "indicators": [i.to_dict() for i in w.indicators if i.contact_id == contact_id],
         "card_text": evidence_card(w, contact_id),
     }
+
+
+@app.get(
+    "/contacts/{contact_id}/evidence.pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+def contact_evidence_pdf(contact_id: str, at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> Response:
+    """The same operator card as ``/evidence``, as a one-file PDF to attach.
+
+    ``Content-Disposition: attachment`` with the instant in the filename: an
+    escalation that leaves the console has to stay pinned to the window it was
+    computed in, and a browser tab titled "evidence.pdf" is not that.
+    """
+
+    w = _watch(at)
+    try:
+        pdf = card_pdf(w, contact_id)
+    except KeyError:
+        raise HTTPException(404, f"unknown contact {contact_id}") from None
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{card_filename(w, contact_id)}"',
+            # The card is a verdict about one instant, not a document that
+            # ages well. Nothing downstream may serve a stale copy of it.
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.get("/interference")
