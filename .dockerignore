@@ -1,0 +1,23 @@
+# backend build context — keep it to the Python package + packaging metadata
+.git
+.gitignore
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+uv.lock
+
+# frontend has its own image / build context
+frontend/
+
+# tests and planning docs aren't needed in the image
+tests/
+*.md
+!README.md
+Dockerfile
+docker-compose.yml
+.dockerignore

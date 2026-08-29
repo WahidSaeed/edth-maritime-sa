@@ -1,0 +1,317 @@
+import * as turf from "@turf/turf";
+import type { Feature, FeatureCollection, Point } from "geojson";
+import type { Map as MlMap } from "maplibre-gl";
+import type { Contact, WatchScene } from "./types";
+
+// ---------------------------------------------------------------------------
+// palette
+// ---------------------------------------------------------------------------
+
+export const STATUS_COLOR: Record<string, string> = {
+  "queue-critical": "#ff3b30", // time-critical, feasible
+  queue: "#ff9500",
+  monitoring: "#3b9dff",
+  suppressed: "#8a94a6",
+  none: "#5b6472",
+};
+
+export const ZONE_COLOR: Record<string, string> = {
+  mine_danger: "#ff453a",
+  navtex_warning: "#ffcc00",
+  anchorage: "#32ade6",
+  platform_exclusion: "#bf5af2",
+  port_approach: "#30d158",
+  restricted: "#ff9f0a",
+  occupied_port: "#ff375f",
+};
+
+export const INDICATOR_LABEL: Record<string, string> = {
+  fast_unassociated_contact: "Fast contact closing on asset",
+  corridor_deviation: "Corridor deviation",
+  drifting_object: "Drifting object (hazard)",
+  loiter: "Loiter / repeat survey",
+  ship_to_ship_transfer: "Ship-to-ship transfer",
+  gap_then_reappear: "Gap-then-reappear",
+  gnss_spoofing_suspected: "GNSS / identity spoofing",
+  gnss_identity_theft_victim: "Identity-theft victim",
+  gnss_denial_environment: "GNSS denial (exculpated)",
+};
+
+export function contactColorKey(c: Contact): string {
+  if (c.status === "queue") {
+    return c.queue?.time_critical && c.queue?.action_feasible ? "queue-critical" : "queue";
+  }
+  return c.status;
+}
+
+// ---------------------------------------------------------------------------
+// contacts -> GeoJSON
+// ---------------------------------------------------------------------------
+
+export function contactsToGeoJSON(scene: WatchScene): FeatureCollection<Point> {
+  const features: Feature<Point>[] = [];
+  for (const c of scene.contacts) {
+    if (!c.last_pos) continue;
+    const [lat, lon] = c.last_pos;
+    features.push({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [lon, lat] },
+      properties: {
+        contact_id: c.contact_id,
+        label: c.name || c.contact_id,
+        status: c.status,
+        colorKey: contactColorKey(c),
+        rank: c.queue?.rank ?? 0,
+        cog: c.last_cog_deg ?? 0,
+        hasCog: c.last_cog_deg != null && (c.last_sog_kn ?? 0) > 0.5,
+        cooperative: c.is_cooperative,
+        priority: c.queue?.priority ?? 0,
+      },
+    });
+  }
+  return { type: "FeatureCollection", features };
+}
+
+const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
+
+// ---------------------------------------------------------------------------
+// map wiring
+// ---------------------------------------------------------------------------
+
+export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interference: FeatureCollection) {
+  map.addSource("scene", { type: "geojson", data: sceneGeo });
+  map.addSource("interference", { type: "geojson", data: interference });
+  map.addSource("contacts", { type: "geojson", data: EMPTY });
+  map.addSource("track", { type: "geojson", data: EMPTY });
+
+  // corridor buffer polygon, derived client-side from the centreline
+  const corridor = sceneGeo.features.find((f) => f.properties?.layer === "corridor");
+  let corridorBuffer: FeatureCollection = EMPTY;
+  if (corridor && corridor.geometry.type === "LineString") {
+    const hw = Number(corridor.properties?.half_width_nm ?? 3);
+    const buffered = turf.buffer(corridor as Feature, hw * 1.852, { units: "kilometers" });
+    if (buffered) corridorBuffer = turf.featureCollection([buffered]);
+  }
+  map.addSource("corridor-buffer", { type: "geojson", data: corridorBuffer });
+
+  // --- GNSS interference field ---
+  map.addLayer({
+    id: "interference-fill",
+    type: "fill",
+    source: "interference",
+    paint: {
+      "fill-color": "#ff3b30",
+      "fill-opacity": ["interpolate", ["linear"], ["get", "mean"], 0.2, 0.05, 0.7, 0.28],
+    },
+  });
+  map.addLayer({
+    id: "interference-line",
+    type: "line",
+    source: "interference",
+    filter: ["==", ["get", "present"], true],
+    paint: { "line-color": "#ff6b6b", "line-opacity": 0.25, "line-width": 0.5 },
+  });
+
+  // --- corridor ---
+  map.addLayer({
+    id: "corridor-buffer",
+    type: "fill",
+    source: "corridor-buffer",
+    paint: { "fill-color": "#4aa3ff", "fill-opacity": 0.06 },
+  });
+  map.addLayer({
+    id: "corridor-line",
+    type: "line",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "corridor"],
+    paint: {
+      "line-color": "#4aa3ff",
+      "line-width": 1.5,
+      "line-dasharray": [3, 2],
+      "line-opacity": 0.8,
+    },
+  });
+
+  // --- geofenced zones ---
+  const zoneColorExpr: any = ["match", ["get", "kind"]];
+  for (const [k, v] of Object.entries(ZONE_COLOR)) zoneColorExpr.push(k, v);
+  zoneColorExpr.push("#888");
+  map.addLayer({
+    id: "zone-fill",
+    type: "fill",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "zone"],
+    paint: { "fill-color": zoneColorExpr, "fill-opacity": 0.12 },
+  });
+  map.addLayer({
+    id: "zone-line",
+    type: "line",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "zone"],
+    paint: { "line-color": zoneColorExpr, "line-width": 1, "line-opacity": 0.7 },
+  });
+  map.addLayer({
+    id: "zone-label",
+    type: "symbol",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "zone"],
+    layout: {
+      "symbol-placement": "point",
+      "text-field": ["get", "name"],
+      "text-size": 10,
+      "text-max-width": 8,
+    },
+    paint: { "text-color": "#c8d0dc", "text-halo-color": "#0b0f14", "text-halo-width": 1.2 },
+  });
+
+  // --- camera fields of view ---
+  map.addLayer({
+    id: "camera-fov",
+    type: "fill",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "camera_fov"],
+    paint: { "fill-color": "#ffd60a", "fill-opacity": 0.06 },
+  });
+
+  // --- track history for the selected contact ---
+  map.addLayer({
+    id: "track-line",
+    type: "line",
+    source: "track",
+    filter: ["==", ["get", "layer"], "track"],
+    paint: { "line-color": "#e6edf6", "line-width": 1.5, "line-opacity": 0.9 },
+  });
+  map.addLayer({
+    id: "track-gap",
+    type: "line",
+    source: "track",
+    filter: ["==", ["get", "layer"], "track_gap"],
+    paint: {
+      "line-color": [
+        "match",
+        ["get", "classification"],
+        "unexplained",
+        "#ff3b30",
+        "#8a94a6",
+      ],
+      "line-width": 2,
+      "line-dasharray": [2, 2],
+      "line-opacity": 0.9,
+    },
+  });
+
+  // --- occupied ports ---
+  map.addLayer({
+    id: "occupied-port",
+    type: "circle",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "occupied_port"],
+    paint: {
+      "circle-radius": 5,
+      "circle-color": "#ff375f",
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 1,
+    },
+  });
+  map.addLayer({
+    id: "occupied-port-label",
+    type: "symbol",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "occupied_port"],
+    layout: {
+      "text-field": ["concat", "occ. port: ", ["get", "name"]],
+      "text-size": 10,
+      "text-offset": [0, 1.1],
+      "text-anchor": "top",
+    },
+    paint: { "text-color": "#ff8fa3", "text-halo-color": "#0b0f14", "text-halo-width": 1.2 },
+  });
+
+  // --- protected assets ---
+  map.addLayer({
+    id: "protected-asset",
+    type: "symbol",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "protected_asset"],
+    layout: { "text-field": "◆", "text-size": 16, "text-allow-overlap": true },
+    paint: { "text-color": "#30d158", "text-halo-color": "#0b0f14", "text-halo-width": 1.5 },
+  });
+
+  // --- cameras ---
+  map.addLayer({
+    id: "camera-point",
+    type: "symbol",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "camera"],
+    layout: { "text-field": "▲", "text-size": 11, "text-allow-overlap": true },
+    paint: { "text-color": "#ffd60a", "text-halo-color": "#0b0f14", "text-halo-width": 1.2 },
+  });
+
+  // --- contacts: heading wedge, dot, rank label ---
+  const colorExpr: any = ["match", ["get", "colorKey"]];
+  for (const [k, v] of Object.entries(STATUS_COLOR)) colorExpr.push(k, v);
+  colorExpr.push("#5b6472");
+
+  map.addLayer({
+    id: "contact-heading",
+    type: "symbol",
+    source: "contacts",
+    filter: ["==", ["get", "hasCog"], true],
+    layout: {
+      "text-field": "→",
+      "text-size": 18,
+      "text-rotate": ["get", "cog"],
+      "text-rotation-alignment": "map",
+      "text-allow-overlap": true,
+    },
+    paint: { "text-color": colorExpr, "text-halo-color": "#0b0f14", "text-halo-width": 1 },
+  });
+  map.addLayer({
+    id: "contact-dot",
+    type: "circle",
+    source: "contacts",
+    paint: {
+      "circle-radius": [
+        "case",
+        ["==", ["get", "colorKey"], "queue-critical"],
+        7,
+        ["==", ["get", "status"], "queue"],
+        6,
+        4,
+      ],
+      "circle-color": colorExpr,
+      "circle-stroke-color": "#0b0f14",
+      "circle-stroke-width": 1.5,
+    },
+  });
+  map.addLayer({
+    id: "contact-selected",
+    type: "circle",
+    source: "contacts",
+    filter: ["==", ["get", "contact_id"], "__none__"],
+    paint: {
+      "circle-radius": 11,
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 2,
+    },
+  });
+  map.addLayer({
+    id: "contact-label",
+    type: "symbol",
+    source: "contacts",
+    layout: {
+      "text-field": [
+        "case",
+        [">", ["get", "rank"], 0],
+        ["concat", "#", ["to-string", ["get", "rank"]], "  ", ["get", "label"]],
+        ["get", "label"],
+      ],
+      "text-size": 10,
+      "text-offset": [0, 1.4],
+      "text-anchor": "top",
+      "text-optional": true,
+    },
+    paint: { "text-color": "#e6edf6", "text-halo-color": "#0b0f14", "text-halo-width": 1.3 },
+  });
+}

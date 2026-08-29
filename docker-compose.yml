@@ -1,0 +1,42 @@
+name: maritime-sa
+
+# Two processes, one network (build plan Section 5 "demo profile"):
+#   api      - maritime_sa FastAPI service on :8000
+#   frontend - Next.js + MapLibre console on :3000, proxies /backend/* -> api
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: maritime-sa-api
+    ports:
+      - "8000:8000"
+    environment:
+      # Browser hits the frontend origin; the frontend server proxies to api.
+      MARITIME_CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: maritime-sa-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      # next.config.mjs reads this at server start to wire the /backend/* rewrite.
+      MARITIME_API_URL: "http://api:8000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

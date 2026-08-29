@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maritime-sa"
+version = "0.1.0"
+description = "Maritime Situational Awareness for the Greater Odesa approaches (EDTH Hamburg #02, Black Sea reframing)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+maritime-sa = "maritime_sa.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["maritime_sa*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
