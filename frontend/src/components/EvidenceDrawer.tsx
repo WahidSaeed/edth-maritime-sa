@@ -35,14 +35,6 @@ export default function EvidenceDrawer({
     <div className="drawer">
       <div className="hd">
         <h2>{c?.name || contactId}</h2>
-        <a
-          className="btn"
-          href={cardPdfUrl(contactId, at ?? null)}
-          download
-          title="Download this operator card as a PDF"
-        >
-          PDF
-        </a>
         <button onClick={onClose}>Close</button>
       </div>
       <div className="body">
@@ -158,8 +150,15 @@ export default function EvidenceDrawer({
               </>
             )}
 
-            <div className="section-title">Operator card (raw)</div>
-            <pre className="card">{data!.card_text}</pre>
+            <div className="section-title">Operator card</div>
+            <a
+              className="btn"
+              href={cardPdfUrl(contactId, at ?? null)}
+              download
+              title="Download this operator card as a PDF"
+            >
+              Download operator card (PDF)
+            </a>
           </>
         )}
       </div>
