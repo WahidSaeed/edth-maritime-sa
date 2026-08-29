@@ -134,9 +134,18 @@ maritime-sa record --for 30m       # append live AIS to the replay store
 maritime-sa demo --at <that time>  # replay it, scored end to end
 ```
 
-Archived HTTP responses are cached on disk (`$MARITIME_CACHE_DIR`, default
-`~/.cache/maritime-sa`), so replaying a retro case does not re‑hit a public
-API — and a cached window replays with no network at all.
+`$MARITIME_CACHE_DIR` points at **`data/cache/` inside this repository**
+(`.env.example`, `docker-compose.yml`), so the recorded AIS days and the
+archived HTTP responses are committed and pushed to origin. That is what
+makes the demo reproducible: `maritime-sa demo --at <t>` replays real
+recorded tracks with no key, no network and no aisstream dependency. See
+`data/cache/README.md`.
+
+For host runs, export it relative to the repo root:
+
+```bash
+export MARITIME_CACHE_DIR="$PWD/data/cache"   # or: set -a; . ./.env; set +a
+```
 
 ### Two things deliberately *not* automated
 
@@ -171,6 +180,42 @@ The API serves the same thing at `GET /provenance`, and every scene payload
 carries a summary of it. Configure the served scene with
 `MARITIME_SCENE_SOURCE=synthetic|live|archive` (+ `MARITIME_SCENE_AT`);
 `POST /scene/refresh` rebuilds it.
+
+### Scrubbing back through recorded time
+
+The console has a time scrubber along the bottom: drag back through recorded
+history, release at the right‑hand end to return to live.
+
+It is built around one measurement — a scene build plus a pipeline run costs
+**~0.9 s**, dominated by scoring rather than I/O — so it never asks the server
+for a scene per drag step. `GET /tracks` returns one window's tracks with a
+`times` array parallel to each polyline's coordinates, and the playhead is a
+binary search over that array in the browser. Only *leaving* the loaded window
+refetches.
+
+| surface | what it does |
+| --- | --- |
+| `GET /replay/coverage` | the store's real extent, per recorded day |
+| `GET /tracks?at=` | every track in a window, with per‑vertex times |
+| `?at=` on scene endpoints | archived window ending at that instant |
+
+Two deliberate constraints:
+
+- **The scrubber's droppable regions are the days actually recorded.** The
+  store holds only what the receivers heard, so unrecorded stretches are drawn
+  hatched and cannot be dropped on. A smooth continuous bar would imply
+  observation that never happened — §10's "absence of evidence" failure
+  reintroduced in the UI.
+- **Scrubbing moves ships, not verdicts.** The queue, ledger and evidence
+  cards are computed when a window is built and are *not* recomputed per
+  playhead step. The sidebar dims and the scrubber says `verdicts as at window
+  end` rather than letting a stale verdict sit beside a moved ship as though
+  the two agreed.
+
+Naming an instant always replays the store, even for a time inside the
+six‑hour live horizon — `Window(replay=True)`. Without that override,
+scrubbing back an hour would silently re‑open the live stream and label the
+present moment with a past timestamp.
 
 ## Findings from wiring the real sources
 

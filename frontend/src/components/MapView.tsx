@@ -6,6 +6,7 @@ import type { GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 import { DARK_BASEMAP, INITIAL_VIEW } from "@/lib/mapStyle";
 import { addAppLayers, contactsToGeoJSON } from "@/lib/layers";
+import { applyHeads, type Head } from "@/lib/replay";
 import { probeInterference } from "@/lib/api";
 import type { InterferenceSample, SceneGeo, WatchScene } from "@/lib/types";
 
@@ -17,6 +18,8 @@ interface Props {
   scene: WatchScene;
   selectedId: string | null;
   trackFC: FeatureCollection | null;
+  /** Playhead positions per contact; empty when live. */
+  heads: Map<string, Head>;
   onSelect: (id: string) => void;
   onProbe: (r: { lat: number; lon: number; sample: InterferenceSample } | null) => void;
 }
@@ -27,6 +30,7 @@ export default function MapView({
   scene,
   selectedId,
   trackFC,
+  heads,
   onSelect,
   onProbe,
 }: Props) {
@@ -36,6 +40,8 @@ export default function MapView({
   // keep latest callbacks without re-binding map listeners
   const cbRef = useRef({ onSelect, onProbe });
   cbRef.current = { onSelect, onProbe };
+  const headsRef = useRef(heads);
+  headsRef.current = heads;
 
   // --- init ---
   useEffect(() => {
@@ -53,7 +59,9 @@ export default function MapView({
 
     map.on("load", () => {
       addAppLayers(map, geo, interference);
-      (map.getSource("contacts") as GeoJSONSource)?.setData(contactsToGeoJSON(scene));
+      (map.getSource("contacts") as GeoJSONSource)?.setData(
+        applyHeads(contactsToGeoJSON(scene), headsRef.current),
+      );
       const fb = geo.properties?.focus_bbox;
       if (fb) {
         map.fitBounds(
@@ -112,11 +120,15 @@ export default function MapView({
     (map.getSource("interference") as GeoJSONSource)?.setData(interference);
   }, [interference]);
 
+  // Contacts ride the playhead: geometry and heading come from each track's
+  // vertex at that instant, classification stays as the scene built it.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
-    (map.getSource("contacts") as GeoJSONSource)?.setData(contactsToGeoJSON(scene));
-  }, [scene]);
+    (map.getSource("contacts") as GeoJSONSource)?.setData(
+      applyHeads(contactsToGeoJSON(scene), heads),
+    );
+  }, [scene, heads]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -129,11 +141,18 @@ export default function MapView({
     if (!map || !loadedRef.current) return;
     map.setFilter("contact-selected", ["==", ["get", "contact_id"], selectedId ?? "__none__"]);
     if (selectedId) {
+      const head = heads.get(selectedId);
       const c = scene.contacts.find((x) => x.contact_id === selectedId);
-      if (c?.last_pos) {
-        map.easeTo({ center: [c.last_pos[1], c.last_pos[0]], duration: 500 });
-      }
+      const centre: [number, number] | null = head
+        ? [head.lon, head.lat]
+        : c?.last_pos
+          ? [c.last_pos[1], c.last_pos[0]]
+          : null;
+      if (centre) map.easeTo({ center: centre, duration: 500 });
     }
+    // `heads` intentionally omitted: recentring on every scrub step would
+    // fight the operator's pan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, scene]);
 
   return <div ref={containerRef} className="maplibregl-map" />;

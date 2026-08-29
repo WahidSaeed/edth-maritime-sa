@@ -15,15 +15,22 @@ services:
       # Browser hits the frontend origin; the frontend server proxies to api.
       MARITIME_CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
       # Scene source: synthetic (default, offline) | live | archive.
-      # For live/archive, pass the free keys through and keep the cache and
-      # the AIS replay store on a volume so recorded days survive a restart.
+      # For live/archive, pass the free keys through. The replay store is
+      # mounted read-only, so `archive` replays the committed days and `live`
+      # works but does not persist what it hears -- recording is a host-side
+      # job (`maritime-sa record`), because it is what produces commits.
       MARITIME_SCENE_SOURCE: "${MARITIME_SCENE_SOURCE:-synthetic}"
       MARITIME_SCENE_AT: "${MARITIME_SCENE_AT:-}"
       MARITIME_CACHE_DIR: "/data/cache"
       AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
       GFW_API_TOKEN: "${GFW_API_TOKEN:-}"
     volumes:
-      - maritime-data:/data
+      # ./data/cache is checked in, and mounted READ-ONLY on purpose. A bind
+      # mount keeps its host ownership and the image runs as uid 10001, so a
+      # writable mount would need the container to match whoever cloned the
+      # repo. Reading a committed 0644 file needs no such thing, and nothing
+      # in the container should be writing data that belongs in a commit.
+      - ./data:/data:ro
     healthcheck:
       test:
         - CMD
@@ -50,8 +57,3 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
-
-volumes:
-  # AIS replay store + archived-response cache: today's live stream is
-  # tomorrow's archive, so this must outlive the container.
-  maritime-data:

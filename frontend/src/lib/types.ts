@@ -129,3 +129,50 @@ export interface ForensicPackage {
   signature_valid: boolean;
   exports: string[];
 }
+
+// ---- replay / time scrubber -------------------------------------------------
+
+/** One recorded day in the AIS replay store, with its true extent. */
+export interface ReplayDay {
+  day: string;
+  t0: number;
+  t1: number;
+  positions: number;
+  statics: number;
+  mmsis: number;
+}
+
+/**
+ * What `GET /replay/coverage` reports. `days` are islands, not a continuous
+ * range: the store holds only what the system heard, so the scrubber draws
+ * the gaps between them rather than interpolating across.
+ */
+export interface ReplayCoverage {
+  store: string;
+  days: ReplayDay[];
+  t0: number | null;
+  t1: number | null;
+  positions: number;
+  window_s: number;
+  live: number;
+  scene_source: "synthetic" | "live" | "archive" | string;
+}
+
+/** Properties on a `layer: "track"` feature from `/tracks`. */
+export interface TrackProps {
+  layer: "track";
+  contact_id: string;
+  mmsi: number | null;
+  name: string | null;
+  n_points: number;
+  times: number[];
+  t_start: number | null;
+  t_end: number | null;
+  cogs: (number | null)[];
+  derived_cogs: (number | null)[];
+  sources: string[];
+}
+
+export type TracksGeo = FeatureCollection & {
+  properties?: { now: number; t_start: number | null; t_end: number | null };
+};

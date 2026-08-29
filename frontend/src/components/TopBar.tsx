@@ -6,10 +6,14 @@ import type { WatchScene } from "@/lib/types";
 export default function TopBar({
   scene,
   onRefresh,
+  playhead,
 }: {
   scene: WatchScene | null;
   onRefresh: () => void;
+  /** Non-null while replaying: "now" on screen is not wall-clock now. */
+  playhead?: number | null;
 }) {
+  const replaying = playhead != null;
   return (
     <div className="topbar">
       <h1>MARITIME SA</h1>
@@ -17,7 +21,7 @@ export default function TopBar({
       {scene && (
         <>
           <span className="stat">
-            now <b>{clock(scene.now)}</b>
+            {replaying ? "replay" : "now"} <b>{clock(replaying ? playhead! : scene.now)}</b>
           </span>
           <span className="stat">
             <b>{scene.contacts.length}</b> contacts
@@ -28,6 +32,7 @@ export default function TopBar({
         </>
       )}
       <span className="spacer" />
+      {replaying && <span className="chip replay">replay — not a live picture</span>}
       <span className="chip warn">classifies &amp; prioritises · no engagement surface</span>
       <button onClick={onRefresh}>Refresh</button>
     </div>

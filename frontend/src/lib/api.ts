@@ -2,7 +2,9 @@ import type {
   EvidenceResponse,
   ForensicPackage,
   InterferenceSample,
+  ReplayCoverage,
   SceneGeo,
+  TracksGeo,
   WatchScene,
 } from "./types";
 import type { FeatureCollection } from "geojson";
@@ -10,21 +12,41 @@ import type { FeatureCollection } from "geojson";
 // All requests go through the Next rewrite in next.config.mjs.
 const BASE = "/backend";
 
+/**
+ * `at` is the instant a scene is requested for, in epoch seconds.
+ *
+ * Omitting it means "the scene this deployment is configured for" -- the live
+ * window, or the seeded scenario. Passing it asks for an archived window
+ * ending there, replayed from the recorded store. Every call that reads scene
+ * state takes it, and the console passes the same value to all of them: a map
+ * drawn at one instant beside an evidence card computed at another is worse
+ * than either alone.
+ */
+export type At = number | null;
+
+const withAt = (at: At, extra?: string): string => {
+  const parts = [at === null ? null : `at=${at}`, extra ?? null].filter(Boolean);
+  return parts.length ? `?${parts.join("&")}` : "";
+};
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`${path} -> ${res.status} ${res.statusText}`);
   return (await res.json()) as T;
 }
 
-export const getWatchScene = () => get<WatchScene>("/watch/scene");
-export const getSceneGeo = () => get<SceneGeo>("/scene/geo");
-export const getInterferenceField = () => get<FeatureCollection>("/interference/field");
-export const getEvidence = (contactId: string) =>
-  get<EvidenceResponse>(`/contacts/${encodeURIComponent(contactId)}/evidence`);
-export const getTrack = (contactId: string) =>
-  get<FeatureCollection>(`/contacts/${encodeURIComponent(contactId)}/track`);
-export const probeInterference = (lat: number, lon: number) =>
-  get<InterferenceSample>(`/interference?lat=${lat}&lon=${lon}`);
+export const getWatchScene = (at: At = null) => get<WatchScene>(`/watch/scene${withAt(at)}`);
+export const getSceneGeo = (at: At = null) => get<SceneGeo>(`/scene/geo${withAt(at)}`);
+export const getInterferenceField = (at: At = null) =>
+  get<FeatureCollection>(`/interference/field${withAt(at)}`);
+export const getTracks = (at: At = null) => get<TracksGeo>(`/tracks${withAt(at)}`);
+export const getReplayCoverage = () => get<ReplayCoverage>("/replay/coverage");
+export const getEvidence = (contactId: string, at: At = null) =>
+  get<EvidenceResponse>(`/contacts/${encodeURIComponent(contactId)}/evidence${withAt(at)}`);
+export const getTrack = (contactId: string, at: At = null) =>
+  get<FeatureCollection>(`/contacts/${encodeURIComponent(contactId)}/track${withAt(at)}`);
+export const probeInterference = (lat: number, lon: number, at: At = null) =>
+  get<InterferenceSample>(`/interference${withAt(at, `lat=${lat}&lon=${lon}`)}`);
 
 export async function getForensic(exportShape?: string): Promise<ForensicPackage> {
   const q = exportShape ? `?export=${encodeURIComponent(exportShape)}` : "";

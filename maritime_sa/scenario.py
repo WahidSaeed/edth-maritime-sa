@@ -1194,11 +1194,20 @@ def build_real_scene(
             feed, report = aisstream.fetch(window)
             prov.add(report)
             if feed.positions:
-                # today's stream is tomorrow's archive
-                n = ais_store.record(feed, source="aisstream")
-                prov.add(SourceReport("ais_store", "ais", "live", True,
-                                      f"recorded {n} rows for later replay",
-                                      n, str(ais_store.store_dir())))
+                # today's stream is tomorrow's archive -- unless the store is
+                # mounted read-only, which is the container's normal state.
+                # That is a failed *store*, not a failed AIS layer: the feed
+                # was heard and the scene still uses it, so say so precisely
+                # rather than degrading a layer that actually worked.
+                try:
+                    n = ais_store.record(feed, source="aisstream")
+                    prov.add(SourceReport("ais_store", "ais", "live", True,
+                                          f"recorded {n} rows for later replay",
+                                          n, str(ais_store.store_dir())))
+                except OSError as exc:
+                    prov.add(SourceReport("ais_store", "ais", "live", False,
+                                          f"not recorded (store not writable): {exc.strerror or exc}",
+                                          0, str(ais_store.store_dir())))
         else:
             feed, report = ais_store.fetch(window)
             prov.add(report)
@@ -1333,4 +1342,7 @@ def build_archive_scene(
         t1 = dt.timestamp()
     else:
         t1 = float(at)
-    return build_real_scene(Window(t1 - window_s, t1), manifest_path=manifest_path)
+    # replay=True: naming an instant means "show me what was recorded then",
+    # even if it is inside the live horizon. Otherwise scrubbing back an hour
+    # would re-open the live stream and label now as then.
+    return build_real_scene(Window(t1 - window_s, t1, replay=True), manifest_path=manifest_path)

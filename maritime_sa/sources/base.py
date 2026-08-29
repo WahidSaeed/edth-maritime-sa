@@ -67,11 +67,23 @@ class Window:
     t0: float
     t1: float
     bbox: tuple[float, float, float, float] = BLACK_SEA_BBOX
+    replay: bool = False
 
     @property
     def is_live(self) -> bool:
-        """True when this window runs up to (roughly) now."""
+        """True when this window runs up to (roughly) now.
 
+        ``replay=True`` overrides the clock. The horizon is a default for
+        callers who did not say which they wanted; someone who names an
+        instant -- ``demo --at``, or the console's time scrubber -- is asking
+        to see what was *recorded* then, and must get the store even when
+        that instant is only an hour old. Without the override, replaying
+        anything inside the six-hour horizon silently re-opens the live
+        stream and returns whatever is happening now under an old timestamp.
+        """
+
+        if self.replay:
+            return False
         return (time.time() - self.t1) <= LIVE_HORIZON_S
 
     @property
@@ -90,7 +102,13 @@ class Window:
         return lat0 <= lat <= lat1 and lon0 <= lon <= lon1
 
     def to_dict(self) -> dict[str, Any]:
-        return {"t0": self.t0, "t1": self.t1, "mode": self.mode, "bbox": list(self.bbox)}
+        return {
+            "t0": self.t0,
+            "t1": self.t1,
+            "mode": self.mode,
+            "bbox": list(self.bbox),
+            "replay": self.replay,
+        }
 
 
 @dataclass(slots=True)
@@ -189,9 +207,38 @@ def api_key(env_name: str, source: str) -> str:
 # --------------------------------------------------------------------------
 
 def cache_dir() -> Path:
+    """The cache root, which is allowed to be read-only.
+
+    The committed replay store (``data/cache``) is mounted ``:ro`` into the
+    container, so this must not insist on being able to create anything: an
+    existing directory we cannot write to is a perfectly good cache to read
+    from, and some kernels answer ``mkdir`` on a read-only mount with EROFS
+    rather than the EEXIST that ``exist_ok=True`` swallows.
+    """
+
     d = Path(os.environ.get(_CACHE_ENV, "") or _DEFAULT_CACHE)
-    d.mkdir(parents=True, exist_ok=True)
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        if not d.is_dir():
+            raise
     return d
+
+
+def _store_cache(path: Path, payload: str) -> None:
+    """Memoise a response, tolerating a cache we cannot write to.
+
+    Failing to *write* the cache must never fail the fetch. Under a
+    read-only store a miss is a slower request, not a broken layer -- and
+    reporting it as a broken layer would be the "absence of evidence" trap
+    (build plan Section 10) triggered by a mount option rather than by
+    coverage.
+    """
+
+    try:
+        path.write_text(payload)
+    except OSError:
+        pass
 
 
 def _cache_path(source: str, key: str, suffix: str) -> Path:
@@ -243,7 +290,7 @@ def http_get(
 
     payload = resp.text if as_text else _parse_json(source, resp)
     if cache:
-        path.write_text(payload if as_text else json.dumps(payload))
+        _store_cache(path, payload if as_text else json.dumps(payload))
     return payload
 
 
@@ -305,5 +352,5 @@ def http_post(
 
     payload = _parse_json(source, resp)
     if cache:
-        path.write_text(json.dumps(payload))
+        _store_cache(path, json.dumps(payload))
     return payload

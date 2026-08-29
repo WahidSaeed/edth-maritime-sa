@@ -9,9 +9,12 @@ import LedgerTable from "./LedgerTable";
 
 export default function EvidenceDrawer({
   contactId,
+  at,
   onClose,
 }: {
   contactId: string;
+  /** Window this evidence belongs to; must match the map's window. */
+  at?: number | null;
   onClose: () => void;
 }) {
   const [data, setData] = useState<EvidenceResponse | null>(null);
@@ -20,10 +23,10 @@ export default function EvidenceDrawer({
   useEffect(() => {
     setData(null);
     setErr(null);
-    getEvidence(contactId)
+    getEvidence(contactId, at ?? null)
       .then(setData)
       .catch((e) => setErr((e as Error).message));
-  }, [contactId]);
+  }, [contactId, at]);
 
   const c = data?.contact;
   const q = data?.queue_item;

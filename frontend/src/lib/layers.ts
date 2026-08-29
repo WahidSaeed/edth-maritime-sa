@@ -93,13 +93,13 @@ const LOA_SCALE: any = [
   "interpolate",
   ["linear"],
   ["get", "loa"],
-  5, 0.38,
-  25, 0.52,
-  60, 0.68,
-  100, 0.82,
-  150, 0.96,
-  200, 1.1,
-  300, 1.28,
+  5, 0.152,
+  25, 0.208,
+  60, 0.272,
+  100, 0.328,
+  150, 0.384,
+  200, 0.44,
+  300, 0.512,
 ];
 
 // Zoom multiplier on top: readable at basin scale, not gigantic at berth scale.
@@ -112,6 +112,26 @@ export const CONTACT_ICON_SIZE: any = [
   4, sizedAt(0.62),
   7, sizedAt(0.92),
   10, sizedAt(1.25),
+];
+
+// Selection ring, sized off the same ramp so it hugs the hull it is marking
+// instead of sitting at a fixed radius that swallows a trawler and clips a
+// tanker. ICON_BOX_HALF is half the icon image (72 px box), so the ring
+// circumscribes the longest hull in that box; RING_GAP is a constant screen
+// margin, which also keeps the ring findable around the smallest contacts.
+// Zoom expressions must stay at the top level of a paint property, so the
+// zoom interpolation wraps the per-contact term rather than nesting inside it.
+const ICON_BOX_HALF = 34;
+const RING_GAP = 4;
+const ringAt = (k: number): any => ["+", ["*", LOA_SCALE, k * ICON_BOX_HALF], RING_GAP];
+
+export const CONTACT_RING_RADIUS: any = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  4, ringAt(0.62),
+  7, ringAt(0.92),
+  10, ringAt(1.25),
 ];
 
 // ---------------------------------------------------------------------------
@@ -342,7 +362,7 @@ export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interferen
     source: "contacts",
     filter: ["==", ["get", "contact_id"], "__none__"],
     paint: {
-      "circle-radius": 18,
+      "circle-radius": CONTACT_RING_RADIUS,
       "circle-color": "rgba(0,0,0,0)",
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 2,

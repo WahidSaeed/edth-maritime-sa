@@ -177,13 +177,29 @@ def scene_geo(scene: Any) -> dict[str, Any]:
 
 
 def track_geo(scene: Any, contact_id: str) -> dict[str, Any] | None:
-    """One contact's track history: the polyline plus classified gap segments."""
+    """One contact's track history: the polyline plus classified gap segments.
+
+    The polyline carries a parallel ``times`` array -- one epoch second per
+    coordinate, in the same order. GeoJSON has no per-vertex time, so the
+    convention is a properties array of equal length, and it is what lets the
+    console scrub a playhead along a track without asking the server for a
+    new scene at every step (a scene rebuild is ~0.9 s; a client-side filter
+    on this array is free).
+
+    ``cogs`` and ``sources`` ride along for the same reason: the client needs
+    to orient the ship icon at the playhead, and to tell a real AIS fix from
+    an interpolated one, without a second round trip.
+    """
 
     contact = scene.contact(contact_id)
     if contact is None or contact.track is None:
         return None
     tr = contact.track
-    line = [[p.pos.lon, p.pos.lat] for p in tr.points]
+    # 5 dp is ~1 m, well inside AIS position accuracy, and roughly halves the
+    # payload for a window's worth of tracks -- this is display geometry, not
+    # the geodesy the indicators run on.
+    line = [[round(p.pos.lon, 5), round(p.pos.lat, 5)] for p in tr.points]
+    times = [round(p.t, 1) for p in tr.points]
     features: list[dict[str, Any]] = [
         _feature(
             {"type": "LineString", "coordinates": line},
@@ -193,6 +209,18 @@ def track_geo(scene: Any, contact_id: str) -> dict[str, Any] | None:
                 "mmsi": contact.mmsi,
                 "name": contact.name,
                 "n_points": len(tr.points),
+                "times": times,
+                "t_start": times[0] if times else None,
+                "t_end": times[-1] if times else None,
+                # heading to draw at the playhead: reported COG where the
+                # transmitter gave one, else the course derived from the
+                # track itself, which is the pair the spoof indicators
+                # compare -- keep them distinguishable, do not coalesce.
+                "cogs": [None if p.cog_deg is None else round(p.cog_deg, 1)
+                         for p in tr.points],
+                "derived_cogs": [None if p.derived_cog_deg is None else round(p.derived_cog_deg, 1)
+                                 for p in tr.points],
+                "sources": [p.source for p in tr.points],
             },
         )
     ]
@@ -213,10 +241,54 @@ def track_geo(scene: Any, contact_id: str) -> dict[str, Any] | None:
                     "duration_s": round(g.duration_s, 1),
                     "implied_speed_kn": round(g.implied_speed_kn, 1),
                     "rationale": g.rationale,
+                    # so a scrubbing client can reveal the gap at the moment
+                    # it opened rather than showing every gap from t=0
+                    "t_start": g.start_t,
+                    "t_end": g.end_t,
                 },
             )
         )
     return {"type": "FeatureCollection", "features": features}
+
+
+def tracks_geo(scene: Any) -> dict[str, Any]:
+    """Every contact's track in one FeatureCollection, timestamps included.
+
+    The console's time scrubber needs all of them at once: with only the
+    selected contact's track the playhead moves one ship and leaves the rest
+    parked at the window's end, which reads as a bug. One window's worth of
+    tracks is a few thousand coordinates -- far cheaper than the ~0.9 s scene
+    rebuild that asking the server per scrub step would cost.
+    """
+
+    features: list[dict[str, Any]] = []
+    for c in scene.contacts:
+        if c.track is None:
+            continue
+        fc = track_geo(scene, c.contact_id)
+        if fc is not None:
+            features.extend(fc["features"])
+    return {
+        "type": "FeatureCollection",
+        "features": features,
+        "properties": {
+            "now": scene.now,
+            # the scrubbable extent of this window, so the client does not
+            # have to scan every vertex to find its own bounds
+            "t_start": min(
+                (f["properties"]["t_start"] for f in features
+                 if f["properties"]["layer"] == "track"
+                 and f["properties"]["t_start"] is not None),
+                default=None,
+            ),
+            "t_end": max(
+                (f["properties"]["t_end"] for f in features
+                 if f["properties"]["layer"] == "track"
+                 and f["properties"]["t_end"] is not None),
+                default=None,
+            ),
+        },
+    }
 
 
 def interference_field_geo(

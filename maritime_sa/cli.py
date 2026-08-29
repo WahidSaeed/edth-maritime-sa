@@ -150,7 +150,12 @@ def _record(args: argparse.Namespace) -> int:
     except SourceUnavailable as exc:
         print(f"  cannot record: {exc}")
         return 1
-    n = ais_store.record(feed, source="aisstream")
+    try:
+        n = ais_store.record(feed, source="aisstream")
+    except OSError as exc:
+        print(f"  heard {report.records} records but the store is not writable: {exc}")
+        print(f"  ({ais_store.store_dir()} -- set MARITIME_CACHE_DIR to a writable path)")
+        return 1
     print(f"  {report.detail}")
     print(f"  wrote {n} rows to {ais_store.store_dir()}")
     print("\n  store coverage (day, rows):")

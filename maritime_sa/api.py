@@ -23,9 +23,11 @@ complete simulated one.
 from __future__ import annotations
 
 import os
+import time
+from collections import OrderedDict
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .forensic import EXPORTS
@@ -36,7 +38,7 @@ from .scenario import (
     build_watch_scene,
     historical_incident,
 )
-from .webmap import interference_field_geo, scene_geo, track_geo, watch_scene
+from .webmap import interference_field_geo, scene_geo, track_geo, tracks_geo, watch_scene
 
 app = FastAPI(
     title="Maritime SA -- Black Sea",
@@ -59,6 +61,23 @@ app.add_middleware(
 
 _STATE: dict[str, Any] = {}
 
+# Scenes are expensive: a build plus a pipeline run is on the order of a
+# second, dominated by run_watch rather than by I/O. The console's time
+# scrubber therefore never asks for a scene per drag step -- it moves a
+# playhead through one already-loaded window (see webmap.track_geo) and only
+# refetches when the operator jumps to a different window. This cache exists
+# for that coarse jump, and for the several endpoints one view calls at once.
+_SCENE_CACHE_MAX = 8
+
+# Requested instants are bucketed before they become cache keys, so a client
+# that sends 1787988130 and 1787988147 shares one scene instead of building
+# two nearly identical ones.
+_AT_BUCKET_S = 60.0
+
+
+def _archive_window_s() -> float:
+    return float(os.environ.get("MARITIME_SCENE_WINDOW", str(6 * 3600)))
+
 
 def _build_configured_bundle():
     """Build the scene the environment asks for: seeded, live, or archived."""
@@ -72,34 +91,80 @@ def _build_configured_bundle():
         at = os.environ.get("MARITIME_SCENE_AT", "").strip()
         if not at:
             raise HTTPException(500, "MARITIME_SCENE_SOURCE=archive requires MARITIME_SCENE_AT")
-        window = float(os.environ.get("MARITIME_SCENE_WINDOW", str(6 * 3600)))
-        return build_archive_scene(at, window_s=window, manifest_path=manifest)
+        return build_archive_scene(at, window_s=_archive_window_s(), manifest_path=manifest)
     if source != "synthetic":
         raise HTTPException(500, f"unknown MARITIME_SCENE_SOURCE {source!r}")
     return build_watch_scene()
 
 
-def _bundle():
-    if "bundle" not in _STATE:
-        _STATE["bundle"] = _build_configured_bundle()
-    return _STATE["bundle"]
+def _cache() -> "OrderedDict[float | None, dict[str, Any]]":
+    if "scenes" not in _STATE:
+        _STATE["scenes"] = OrderedDict()
+    return _STATE["scenes"]
 
 
-def _watch() -> WatchResult:
-    if "watch" not in _STATE:
-        bundle = _bundle()
-        _STATE["watch"] = run_watch(bundle.scene, bundle.feed)
-    return _STATE["watch"]
+def _key(at: float | None) -> float | None:
+    """Bucket a requested instant so near-identical asks share one scene."""
+
+    if at is None:
+        return None
+    return round(float(at) / _AT_BUCKET_S) * _AT_BUCKET_S
 
 
-def _provenance_summary() -> dict[str, Any]:
+def _entry(at: float | None = None) -> dict[str, Any]:
+    """The cached {bundle, watch} for an instant, building it if needed.
+
+    ``at=None`` means "the scene this deployment is configured for" -- the
+    seeded scenario, or live, or the archived window named in the
+    environment. Anything else is an explicit archived window ending there,
+    which is what the scrubber asks for when it leaves live.
+    """
+
+    key = _key(at)
+    cache = _cache()
+    hit = cache.get(key)
+    if hit is not None:
+        cache.move_to_end(key)
+        return hit
+
+    if key is None:
+        bundle = _build_configured_bundle()
+    else:
+        bundle = build_archive_scene(
+            key,
+            window_s=_archive_window_s(),
+            manifest_path=os.environ.get("MARITIME_MANIFEST") or None,
+        )
+    entry = {"bundle": bundle, "watch": run_watch(bundle.scene, bundle.feed)}
+    cache[key] = entry
+    cache.move_to_end(key)
+    while len(cache) > _SCENE_CACHE_MAX:
+        # Evict least-recently-used, but never the configured/live scene:
+        # that is the one the console returns to when the scrubber reaches
+        # the end, and rebuilding it can mean re-opening the AIS stream.
+        stale = next((k for k in cache if k is not None), None)
+        if stale is None:
+            break
+        cache.pop(stale)
+    return entry
+
+
+def _bundle(at: float | None = None):
+    return _entry(at)["bundle"]
+
+
+def _watch(at: float | None = None) -> WatchResult:
+    return _entry(at)["watch"]
+
+
+def _provenance_summary(at: float | None = None) -> dict[str, Any]:
     """Per-layer data provenance, in the shape every scene payload carries.
 
     For the seeded scenario this says so plainly rather than omitting the
     field, so a client never has to infer "simulated" from a missing key.
     """
 
-    bundle = _bundle()
+    bundle = _bundle(at)
     if bundle.provenance is None:
         return {
             "mode": "synthetic",
@@ -135,7 +200,7 @@ def healthz() -> dict[str, Any]:
 
 
 @app.get("/provenance")
-def provenance() -> dict[str, Any]:
+def provenance(at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
     """Where this scene's data came from, layer by layer.
 
     Build plan Section 9 ("real vs simulated -- disclose plainly") as an
@@ -144,11 +209,40 @@ def provenance() -> dict[str, Any]:
     sensors were actually looking.
     """
 
-    return _provenance_summary()
+    return _provenance_summary(at)
+
+
+@app.get("/replay/coverage")
+def replay_coverage() -> dict[str, Any]:
+    """What the replay store actually holds -- the scrubber's real domain.
+
+    The store is whatever this system heard while it was running (no free API
+    serves historical Black Sea AIS), so it is sparse and unevenly spaced.
+    Each entry is one recorded day with its true first and last position
+    timestamp, and the client is expected to draw them as islands rather than
+    interpolate a smooth timeline between them: a continuous-looking bar over
+    days nobody recorded would imply observation that never happened.
+
+    ``live`` is the instant the console returns to at the right-hand end.
+    """
+
+    from .sources import ais_store
+
+    spans = ais_store.spans()
+    return {
+        "store": str(ais_store.store_dir()),
+        "days": spans,
+        "t0": min((d["t0"] for d in spans), default=None),
+        "t1": max((d["t1"] for d in spans), default=None),
+        "positions": sum(d["positions"] for d in spans),
+        "window_s": _archive_window_s(),
+        "live": time.time(),
+        "scene_source": os.environ.get("MARITIME_SCENE_SOURCE", "synthetic").strip().lower(),
+    }
 
 
 @app.post("/scene/refresh")
-def scene_refresh() -> dict[str, Any]:
+def scene_refresh(at: float | None = Query(None)) -> dict[str, Any]:
     """Rebuild the scene from its configured source.
 
     In live mode this pulls a fresh window (and holds the AIS stream open
@@ -157,35 +251,35 @@ def scene_refresh() -> dict[str, Any]:
     """
 
     _STATE.clear()
-    w = _watch()
+    w = _watch(at)
     return {
         "ok": True,
         "now": w.scene.now,
         "contacts": len(w.scene.contacts),
         "queue_len": len(w.prioritisation.queue),
-        "provenance": _provenance_summary(),
+        "provenance": _provenance_summary(at),
     }
 
 
 @app.get("/events/derived")
-def derived_events() -> dict[str, Any]:
+def derived_events(at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
     """AIS-derived events (GFW encounters, gaps, loitering, port visits).
 
     Corroboration only -- these come from somebody else's model and carry no
     ledger weight of their own. Empty for the seeded scenario.
     """
 
-    bundle = _bundle()
+    bundle = _bundle(at)
     return {"events": [e.to_dict() for e in bundle.derived_events]}
 
 
 @app.get("/watch/queue")
-def watch_queue(top: int = 10) -> dict[str, Any]:
-    w = _watch()
+def watch_queue(top: int = 10, at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
+    w = _watch(at)
     return {
         "now": w.scene.now,
         "aoi": w.scene.aoi_name,
-        "provenance": _provenance_summary(),
+        "provenance": _provenance_summary(at),
         "queue": [q.to_dict() for q in w.prioritisation.queue[:top]],
         "monitoring": [q.to_dict() for q in w.prioritisation.monitoring],
         "suppressed": [q.to_dict() for q in w.prioritisation.suppressed],
@@ -193,45 +287,57 @@ def watch_queue(top: int = 10) -> dict[str, Any]:
 
 
 @app.get("/watch/contacts")
-def watch_contacts() -> dict[str, Any]:
-    w = _watch()
+def watch_contacts(at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
+    w = _watch(at)
     return {"contacts": [c.to_dict() for c in w.scene.contacts]}
 
 
 @app.get("/watch/scene")
-def watch_scene_endpoint() -> dict[str, Any]:
+def watch_scene_endpoint(at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
     """Contacts joined to their queue verdict + indicators -- one call for the map."""
 
-    return watch_scene(_watch())
+    return watch_scene(_watch(at))
 
 
 @app.get("/scene/geo")
-def scene_geo_endpoint() -> dict[str, Any]:
+def scene_geo_endpoint(at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
     """Static AOI geometry (corridor, zones, cameras, ports) as GeoJSON."""
 
-    return scene_geo(_watch().scene)
+    return scene_geo(_watch(at).scene)
 
 
 @app.get("/interference/field")
-def interference_field_endpoint(step_deg: float = 0.1, t: float | None = None) -> dict[str, Any]:
+def interference_field_endpoint(
+    step_deg: float = 0.1, t: float | None = None, at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")
+) -> dict[str, Any]:
     """Ambient GNSS interference field sampled over the AOI as a GeoJSON grid."""
 
-    return interference_field_geo(_watch().scene, step_deg=step_deg, t=t)
+    return interference_field_geo(_watch(at).scene, step_deg=step_deg, t=t)
 
 
 @app.get("/contacts/{contact_id}/track")
-def contact_track(contact_id: str) -> dict[str, Any]:
+def contact_track(contact_id: str, at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
     """Track history + classified gap segments for one contact, as GeoJSON."""
 
-    geo = track_geo(_watch().scene, contact_id)
+    geo = track_geo(_watch(at).scene, contact_id)
     if geo is None:
         raise HTTPException(404, f"no track for contact {contact_id}")
     return geo
 
 
+@app.get("/tracks")
+def all_tracks(at: float | None = Query(None)) -> dict[str, Any]:
+    """Every track in the window, with per-vertex times -- the scrubber's data.
+
+    Fetched once per window, then filtered client-side as the playhead moves.
+    """
+
+    return tracks_geo(_watch(at).scene)
+
+
 @app.get("/contacts/{contact_id}/evidence")
-def contact_evidence(contact_id: str) -> dict[str, Any]:
-    w = _watch()
+def contact_evidence(contact_id: str, at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
+    w = _watch(at)
     contact = w.scene.contact(contact_id)
     if contact is None:
         raise HTTPException(404, f"unknown contact {contact_id}")
@@ -255,8 +361,8 @@ def contact_evidence(contact_id: str) -> dict[str, Any]:
 
 
 @app.get("/interference")
-def interference(lat: float, lon: float, t: float | None = None) -> dict[str, Any]:
-    w = _watch()
+def interference(lat: float, lon: float, t: float | None = None, at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> dict[str, Any]:
+    w = _watch(at)
     when = t if t is not None else w.scene.now
     return w.scene.interference.sample(lat, lon, when).to_dict()
 

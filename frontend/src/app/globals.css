@@ -31,7 +31,8 @@ body {
 
 #root-shell {
   display: grid;
-  grid-template-rows: auto 1fr;
+  /* topbar / workspace / time scrubber */
+  grid-template-rows: auto 1fr auto;
   height: 100vh;
   width: 100vw;
   overflow: hidden;
@@ -402,4 +403,175 @@ pre.card {
 }
 a {
   color: var(--accent);
+}
+
+
+/* ---- time scrubber ------------------------------------------------------
+   Replay control across the bottom of the console. The bar's droppable
+   regions are the days the store actually recorded; the space between them
+   is drawn dead on purpose, because a smooth bar over unrecorded time would
+   imply observation that never happened. */
+
+.scrubber {
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  padding: 7px 12px 10px;
+  user-select: none;
+}
+.scrubber.dragging {
+  cursor: grabbing;
+}
+
+.scrubber-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 7px;
+  font-size: 12px;
+}
+.scrubber-head .spacer {
+  flex: 1;
+}
+
+.replay-chip {
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.replay-chip.live {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.scrubber-t {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.scrubber-behind,
+.scrubber-loading,
+.scrubber-note {
+  color: var(--muted);
+}
+.scrubber-note {
+  border-bottom: 1px dotted var(--muted);
+  cursor: help;
+}
+.scrubber-loading {
+  color: var(--accent);
+}
+
+.scrubber-live-btn {
+  padding: 3px 10px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.scrubber-live-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.scrubber-live-btn:not(:disabled):hover {
+  border-color: var(--accent);
+}
+
+.scrubber-empty {
+  padding: 10px 2px 4px;
+  color: var(--muted);
+}
+.scrubber-empty code {
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
+.scrubber-bar {
+  position: relative;
+  height: 26px;
+  cursor: pointer;
+  outline: none;
+}
+.scrubber-bar:focus-visible .scrubber-track {
+  border-color: var(--accent);
+}
+
+/* unrecorded time: hatched, and not droppable */
+.scrubber-track {
+  position: absolute;
+  inset: 7px 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: repeating-linear-gradient(
+    45deg,
+    var(--panel-2) 0 5px,
+    transparent 5px 10px
+  );
+}
+
+/* a recorded day */
+.scrubber-span {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  background: #2b3f57;
+  border-radius: 2px;
+}
+
+/* the window currently loaded: scrubbing inside it needs no refetch */
+.scrubber-window {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: rgba(74, 163, 255, 0.14);
+  pointer-events: none;
+}
+
+.scrubber-liveedge {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  background: var(--ok);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.scrubber-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.scrubber-handle::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -4px;
+  width: 10px;
+  height: 6px;
+  background: var(--text);
+  border-radius: 2px;
+}
+
+/* the queue keeps describing the window's end while the playhead moves --
+   dim it so it cannot be mistaken for a verdict about the replayed instant */
+.scroll.replaying {
+  opacity: 0.62;
+}
+
+.topbar .chip.replay {
+  border-color: var(--warn);
+  color: var(--warn);
 }

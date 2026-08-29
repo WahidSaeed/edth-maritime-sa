@@ -6,3 +6,6 @@ __pycache__/
 .ruff_cache/
 dist/
 build/
+
+# Local secrets (see .env.example). Compose interpolates the keys from here.
+.env

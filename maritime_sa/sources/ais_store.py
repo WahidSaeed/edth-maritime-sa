@@ -25,6 +25,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from ..ais import AisFeed, AisPositionReport, AisStaticReport
 from .base import SourceReport, SourceUnavailable, Window, cache_dir
@@ -33,8 +34,19 @@ SOURCE = "ais_store"
 
 
 def store_dir() -> Path:
+    """Where the day files live. Read-only is a supported state.
+
+    The committed store is mounted ``:ro`` into the container, which replays
+    it and never records into it, so this mirrors :func:`cache_dir` and does
+    not insist on being able to create the directory it is about to read.
+    """
+
     d = cache_dir() / "ais"
-    d.mkdir(parents=True, exist_ok=True)
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        if not d.is_dir():
+            raise
     return d
 
 
@@ -60,6 +72,11 @@ def record(feed: AisFeed, *, source: str = "live") -> int:
 
     Called after every successful live pull so today's stream becomes
     tomorrow's archive.
+
+    Raises ``OSError`` if the store cannot be written -- the committed store
+    is mounted read-only in the container, where recording is not the job.
+    Callers report that as a failed *store* while leaving the AIS layer
+    itself intact: the feed was heard, it just was not persisted.
     """
 
     buckets: dict[str, list[str]] = {}
@@ -177,4 +194,62 @@ def coverage() -> list[tuple[str, int]]:
     for path in sorted(store_dir().glob("*.ndjson")):
         with path.open() as fh:
             out.append((path.stem, sum(1 for _ in fh)))
+    return out
+
+
+def spans() -> list[dict[str, Any]]:
+    """Per-day extent of the store: what a time scrubber may actually scrub.
+
+    :func:`coverage` counts rows, which is enough for an operator but not for
+    a timeline: a day file holding four minutes of traffic and one holding
+    six hours both read as "a day". So this reports the real first and last
+    position timestamp in each file.
+
+    The distinction matters beyond cosmetics. The store is whatever this
+    system happened to hear, so it is sparse and unevenly spaced, and a
+    scrubber drawn as one smooth bar would imply continuous observation the
+    receivers never had -- the "absence of evidence" failure the ledger is
+    built to avoid, reintroduced in the UI. The client is expected to draw
+    these spans as islands, not to interpolate between them.
+    """
+
+    out: list[dict[str, Any]] = []
+    for path in sorted(store_dir().glob("*.ndjson")):
+        t_min: float | None = None
+        t_max: float | None = None
+        positions = 0
+        statics = 0
+        mmsis: set[int] = set()
+        with path.open() as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if row.get("_k") == "s":
+                    statics += 1
+                    continue
+                t = row.get("t")
+                if t is None:
+                    continue
+                positions += 1
+                if row.get("mmsi") is not None:
+                    mmsis.add(row["mmsi"])
+                t_min = t if t_min is None else min(t_min, t)
+                t_max = t if t_max is None else max(t_max, t)
+        if t_min is None:
+            continue
+        out.append(
+            {
+                "day": path.stem,
+                "t0": t_min,
+                "t1": t_max,
+                "positions": positions,
+                "statics": statics,
+                "mmsis": len(mmsis),
+            }
+        )
     return out
