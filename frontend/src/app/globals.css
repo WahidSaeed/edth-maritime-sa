@@ -337,6 +337,28 @@ pre.card {
   border-radius: 3px;
   flex: none;
 }
+/* Ship-class swatch: a fixed box so the rows stay aligned while the icons
+   inside it vary in size -- the size difference is the point. */
+.legend .ship-swatch {
+  width: 30px;
+  height: 20px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.legend .ship-swatch img {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+}
+.legend .dim {
+  color: var(--muted);
+}
+.legend .row.dim {
+  font-size: 10px;
+  line-height: 1.35;
+}
 
 /* ---- interference probe ---- */
 .probe {

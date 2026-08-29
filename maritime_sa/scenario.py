@@ -1,10 +1,33 @@
-"""A reproducible synthetic Black Sea scenario.
+"""Black Sea scenes: seeded-synthetic, live, and archived.
 
-Build plan Section 7 (demo script) and Section 9 (real vs simulated). This
-generator produces the "simulated" half -- the coastal EO/thermal feed, the
-declared transit manifest reconstructed from public arrival data, some
-vessel metadata, and the fast-contact scenario -- wired so the whole
-pipeline runs with no API keys and no network.
+Three builders, one :class:`~maritime_sa.scene.Scene` shape:
+
+``build_watch_scene``
+    The reproducible synthetic scenario. Build plan Section 7 (demo script)
+    and Section 9 (real vs simulated) -- the coastal EO/thermal feed, the
+    declared transit manifest reconstructed from public arrival data, some
+    vessel metadata, and the fast-contact scenario, wired so the whole
+    pipeline runs with no API keys and no network. It is also the labelled
+    set the retro-validation harness scores against, so it is seeded and
+    must stay byte-identical.
+
+``build_live_scene``
+    The same scene assembled from real feeds over a window ending now --
+    AIS from ``aisstream.io``, the ambient GNSS interference field from live
+    ADS-B integrity, currents and wind from Open-Meteo.
+
+``build_archive_scene``
+    The same again for a window in the past -- AIS replayed from the local
+    recording store, interference from ``gpsjam.org``'s daily tiles,
+    environment from the Open-Meteo reanalysis, AIS-derived events from
+    Global Fishing Watch.
+
+The connectors live in :mod:`maritime_sa.sources`; each decides for itself
+whether a window is live or historical. Layers with no free real source --
+the coastal EO feed, and the declared manifest unless the operator supplies
+one -- stay unavailable in the two real modes rather than being faked, and
+say so through :class:`~maritime_sa.sources.base.Provenance`. That is build
+plan Section 9 enforced at runtime instead of on a slide.
 
 The area of interest is the whole basin: the NW shelf off Odesa where the
 scored vignettes play out (fast contact, identity spoof, jamming cluster,
@@ -13,18 +36,19 @@ them -- the Constanta/Bosphorus and Caucasus shipping lanes, ~16 ports from
 Izmail to Batumi, coastal EO sites on the Romanian, Turkish and Georgian
 shores, and the historical Black Sea GNSS-interference climatology.
 
-Everything is seeded. ``build_watch_scene`` gives the live picture at
-``now``; ``historical_incident`` gives a past strike window for forensic
-mode.
+``historical_incident`` gives a past strike window for forensic mode.
 """
 
 from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
-from .ais import AisFeed, AisPositionReport, AisStaticReport
+from .ais import AisFeed, AisPositionReport, AisStaticReport, confesses_gnss_trouble
 from .contacts import Contact, ContactKind, ProtectedAsset
 from .environment import DriftVector, EnvironmentField
 from .eo import Camera, EoDetection, EoTrack
@@ -42,7 +66,12 @@ from .geofence import Corridor, GeofenceSet, Zone, ZoneKind, circle_polygon
 from .interference import CellObs, InterferenceField
 from .manifest import DeclaredTransit, Manifest
 from .scene import Scene
-from .tracks import TrackEngine
+from .sources.base import SourceReport
+from .tracks import CoverageFn, DensityFn, Track, TrackEngine
+
+if TYPE_CHECKING:   # connectors are imported lazily; the offline path never needs them
+    from .sources.base import Provenance, Window
+    from .sources.gfw import DerivedEvent
 
 BASE_T = 1_752_800_000.0            # arbitrary fixed epoch for reproducibility
 WINDOW_S = 6 * 3600
@@ -264,13 +293,27 @@ def _frozen_spoof_fixes(
 
 @dataclass(slots=True)
 class ScenarioBundle:
+    """A built scene plus its feed.
+
+    The vignette ids are the seeded scenario's demo handles and are ``None``
+    for a live or archived scene, which has no planted cases. ``provenance``
+    is the reverse: ``None`` for the seeded scenario, and for a real scene
+    the per-layer record of what was actually fetched and what degraded.
+    """
+
     scene: Scene
     feed: AisFeed
-    spoofer_mmsi: int
-    jammed_example_mmsi: int
-    fast_contact_id: str
-    sts_pair: tuple[str, str]
-    stolen_cargo_mmsi: int
+    spoofer_mmsi: int | None = None
+    jammed_example_mmsi: int | None = None
+    fast_contact_id: str | None = None
+    sts_pair: tuple[str, str] | None = None
+    stolen_cargo_mmsi: int | None = None
+    provenance: "Provenance | None" = None
+    derived_events: list["DerivedEvent"] = field(default_factory=list)
+
+    @property
+    def is_synthetic(self) -> bool:
+        return self.provenance is None
 
 
 def _geofences() -> GeofenceSet:
@@ -361,6 +404,37 @@ def _geofences() -> GeofenceSet:
     return gf
 
 
+def _cameras() -> dict[str, Camera]:
+    """The coastal EO/thermal sites, keyed by id.
+
+    Real surveyed positions and mounting geometry -- these are the sites a
+    deployment would actually have. Whether any *imagery* is flowing is a
+    separate question: the seeded scenario wires detections onto the two
+    Odesa-approach cameras, and the live and archived scenes carry the sites
+    with no detections at all, because no public feed serves them (build
+    plan Section 9, "simulated: the coastal EO/thermal feed").
+    """
+
+    cams = [
+        Camera(camera_id="CAM-PIVDENNYI-E", pos=LatLon(46.615, 31.010), height_m=42.0,
+               bearing_deg=95.0, hfov_deg=40.0, image_width_px=1920, image_height_px=1080,
+               is_thermal=True),
+        Camera(camera_id="CAM-ODESA-S", pos=LatLon(46.470, 30.760), height_m=55.0,
+               bearing_deg=180.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080),
+        Camera(camera_id="CAM-ZMIINYI-E", pos=LatLon(45.253, 30.210), height_m=28.0,
+               bearing_deg=110.0, hfov_deg=50.0, image_width_px=1920, image_height_px=1080,
+               is_thermal=True),
+        Camera(camera_id="CAM-CONSTANTA-E", pos=LatLon(44.170, 28.660), height_m=38.0,
+               bearing_deg=90.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080),
+        Camera(camera_id="CAM-BOSPHORUS-N", pos=LatLon(41.245, 29.130), height_m=60.0,
+               bearing_deg=15.0, hfov_deg=40.0, image_width_px=1920, image_height_px=1080,
+               is_thermal=True),
+        Camera(camera_id="CAM-BATUMI-W", pos=LatLon(41.652, 41.640), height_m=45.0,
+               bearing_deg=250.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080),
+    ]
+    return {c.camera_id: c for c in cams}
+
+
 def _manifest() -> tuple[Manifest, list[DeclaredTransit]]:
     t = BASE_T
     transits = [
@@ -403,6 +477,31 @@ def _manifest() -> tuple[Manifest, list[DeclaredTransit]]:
                         cargo="fertiliser", crew=17, laden=True),
     ]
     return Manifest(transits), transits
+
+
+# AIS message-5 ship-and-cargo type codes for the seeded hulls. The code is
+# what a transponder *broadcasts*, so it is identity evidence like the name
+# and the IMO -- an impostor picks its own. It drives the vessel class the
+# console draws (maritime_sa.ais.classify_ship_type); it feeds no detector.
+SHIP_TYPE_CARGO = 70
+SHIP_TYPE_TANKER = 80
+SHIP_TYPE_PASSENGER = 60
+SHIP_TYPE_FISHING = 30
+
+# Cargoes that mean a tanker rather than a dry-cargo hull.
+_LIQUID_CARGOES = {"sunflower oil", "crude", "fuel oil", "diesel"}
+
+
+def _ship_type_for(transit: DeclaredTransit) -> int:
+    """The type code a manifested hull would broadcast, from its cargo."""
+
+    if transit.cargo and transit.cargo.lower() in _LIQUID_CARGOES:
+        return SHIP_TYPE_TANKER
+    # MV KARADENIZ runs the Samsun coastal route as a ro-pax: general freight
+    # on a passenger ferry, which is the normal hull for that trade.
+    if transit.vessel_name == "MV KARADENIZ":
+        return SHIP_TYPE_PASSENGER
+    return SHIP_TYPE_CARGO
 
 
 def _in_nw_vignette_pocket(lat: float, lon: float) -> bool:
@@ -514,6 +613,7 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
         statics.append(
             AisStaticReport(
                 mmsi=t_.mmsi, t=BASE_T, imo=t_.imo, name=t_.vessel_name,
+                ship_type=_ship_type_for(t_),
                 to_bow_m=(t_.declared_loa_m or 100) * 0.6, to_stern_m=(t_.declared_loa_m or 100) * 0.4,
                 to_port_m=(t_.declared_beam_m or 20) / 2, to_starboard_m=(t_.declared_beam_m or 20) / 2,
                 destination=t_.dest_port,
@@ -545,6 +645,7 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
         statics.append(
             AisStaticReport(
                 mmsi=mmsi, t=BASE_T, imo=t_.imo, name=t_.vessel_name,
+                ship_type=_ship_type_for(t_),
                 to_bow_m=(t_.declared_loa_m or 100) * 0.6, to_stern_m=(t_.declared_loa_m or 100) * 0.4,
                 to_port_m=(t_.declared_beam_m or 20) / 2, to_starboard_m=(t_.declared_beam_m or 20) / 2,
                 destination=t_.dest_port,
@@ -563,8 +664,14 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
             seed=seed + i, utc_second=62, position_accuracy=False,
             freeze_after=BASE_T + rng.uniform(1.0, 2.2) * 3600, end_t=NOW,
         )
-        statics.append(AisStaticReport(mmsi=m, t=BASE_T, name=f"MV NEUTRAL {i+1}",
-                                       to_bow_m=60, to_stern_m=40, to_port_m=9, to_starboard_m=9))
+        # Alternating trawlers and small coasters: what a 14-hull cluster on
+        # the shelf actually looks like, and the smallest icons on the map.
+        trawler = i % 2 == 0
+        statics.append(AisStaticReport(
+            mmsi=m, t=BASE_T, name=f"{'FV' if trawler else 'MV'} NEUTRAL {i+1}",
+            ship_type=SHIP_TYPE_FISHING if trawler else SHIP_TYPE_CARGO,
+            to_bow_m=15 if trawler else 52, to_stern_m=9 if trawler else 33,
+            to_port_m=3.5 if trawler else 7, to_starboard_m=3.5 if trawler else 7))
 
     # --- the lone adversary: steals MV ANATOLIA's identity from a calm cell,
     #     with synthetic-track fingerprints. A second MMSI broadcasting the
@@ -573,7 +680,8 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
     spoof_centre = LatLon(46.62, 31.33)   # calm cell, far from the real ANATOLIA
     positions += _frozen_spoof_fixes(spoofer_mmsi, spoof_centre, BASE_T + 2.0 * 3600, 200)
     statics.append(AisStaticReport(mmsi=spoofer_mmsi, t=BASE_T + 2 * 3600, imo=valid_imo(9300030),
-                                   name="MV ANATOLIA", to_bow_m=70, to_stern_m=50,
+                                   name="MV ANATOLIA", ship_type=SHIP_TYPE_CARGO,
+                                   to_bow_m=70, to_stern_m=50,
                                    to_port_m=10, to_starboard_m=10))
 
     # --- shadow-fleet tanker: STS outside the anchorage + gap-then-reappear --
@@ -602,9 +710,11 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
                 )
             )
     statics.append(AisStaticReport(mmsi=sts_a, t=BASE_T, imo=valid_imo(9256020), name="MT KAPITAN VORONIN",
+                                   ship_type=SHIP_TYPE_TANKER,
                                    to_bow_m=140, to_stern_m=110, to_port_m=16, to_starboard_m=16,
                                    destination="FOR ORDERS"))
     statics.append(AisStaticReport(mmsi=sts_b, t=BASE_T, imo=valid_imo(9256130), name="MT NEPTUN TRADER",
+                                   ship_type=SHIP_TYPE_TANKER,
                                    to_bow_m=150, to_stern_m=110, to_port_m=17, to_starboard_m=17))
 
     feed = AisFeed(positions=positions, statics=statics)
@@ -638,29 +748,9 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
     tracks = engine.build(feed)
 
     # --- cameras ----------------------------------------------
-    cam_pivdennyi = Camera(
-        camera_id="CAM-PIVDENNYI-E", pos=LatLon(46.615, 31.010), height_m=42.0,
-        bearing_deg=95.0, hfov_deg=40.0, image_width_px=1920, image_height_px=1080,
-        is_thermal=True,
-    )
-    cam_odesa = Camera(
-        camera_id="CAM-ODESA-S", pos=LatLon(46.470, 30.760), height_m=55.0,
-        bearing_deg=180.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080,
-    )
-    # coastal EO sites elsewhere on the basin -- part of the picture, no
-    # detections wired to them in the seeded scene.
-    basin_cameras = [
-        Camera(camera_id="CAM-ZMIINYI-E", pos=LatLon(45.253, 30.210), height_m=28.0,
-               bearing_deg=110.0, hfov_deg=50.0, image_width_px=1920, image_height_px=1080,
-               is_thermal=True),
-        Camera(camera_id="CAM-CONSTANTA-E", pos=LatLon(44.170, 28.660), height_m=38.0,
-               bearing_deg=90.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080),
-        Camera(camera_id="CAM-BOSPHORUS-N", pos=LatLon(41.245, 29.130), height_m=60.0,
-               bearing_deg=15.0, hfov_deg=40.0, image_width_px=1920, image_height_px=1080,
-               is_thermal=True),
-        Camera(camera_id="CAM-BATUMI-W", pos=LatLon(41.652, 41.640), height_m=45.0,
-               bearing_deg=250.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080),
-    ]
+    all_cameras = _cameras()
+    cam_pivdennyi = all_cameras["CAM-PIVDENNYI-E"]
+    cam_odesa = all_cameras["CAM-ODESA-S"]
 
     # --- the fast, low-freeboard night contact (Priority 1) -------
     anchored = ProtectedAsset(
@@ -752,7 +842,6 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
         )
     )
 
-    all_cameras = [cam_pivdennyi, cam_odesa, *basin_cameras]
     scene = Scene(
         now=NOW,
         aoi_name="Black Sea",
@@ -762,7 +851,7 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
         geofences=gf,
         interference=field,
         environment=env,
-        cameras={cam.camera_id: cam for cam in all_cameras},
+        cameras=all_cameras,
         protected_assets=[anchored],
         ports=BASIN_PORTS,
         occupied_ports=OCCUPIED_PORTS,
@@ -798,7 +887,8 @@ def historical_incident(seed: int = 7) -> tuple[Scene, Incident, list[Sentinel1P
     feed = AisFeed(positions=list(bundle.feed.positions) + victim_fixes,
                    statics=list(bundle.feed.statics) + [
                        AisStaticReport(mmsi=victim_mmsi, t=BASE_T, imo=valid_imo(9401230),
-                                       name="MV GOLDEN LEO", to_bow_m=120, to_stern_m=110,
+                                       name="MV GOLDEN LEO", ship_type=SHIP_TYPE_CARGO,
+                                       to_bow_m=120, to_stern_m=110,
                                        to_port_m=16, to_starboard_m=16, destination="Constanta")])
     engine = TrackEngine()
     scene.tracks = engine.build(feed)
@@ -848,3 +938,399 @@ def historical_incident(seed: int = 7) -> tuple[Scene, Incident, list[Sentinel1P
                       "descending, post-incident, covers drift area"),
     ]
     return scene, incident, s1
+
+
+# --------------------------------------------------------------------------
+# live and archived scenes
+# --------------------------------------------------------------------------
+#
+# Same Scene shape as the seeded scenario, assembled from the connectors in
+# maritime_sa.sources. Every layer is fetched independently and every failure
+# is recorded rather than raised, because a partial real picture is useful
+# and a silently-empty one is dangerous (build plan Section 10, "absence of
+# evidence"). What did and did not arrive comes back on the bundle's
+# ``provenance``.
+
+_CELL = 0.25          # degrees; matches InterferenceField's native cell size
+_SOLAR_NIGHT_DEG = -6.0   # civil twilight: below this, EO needs thermal
+
+
+def _solar_elevation_deg(lat: float, lon: float, t: float) -> float:
+    """Solar elevation angle, NOAA low-precision algorithm.
+
+    Good to a fraction of a degree, which is far more than enough to decide
+    the ``night`` flag that drives EO visibility and the night-approach
+    consequence terms. The seeded scenario hard-codes ``night=True``; a real
+    scene has to work it out from the window's actual timestamp.
+    """
+
+    day = t / 86400.0 - 10957.5            # days from J2000.0
+    mean_long = (280.460 + 0.9856474 * day) % 360.0
+    mean_anom = math.radians((357.528 + 0.9856003 * day) % 360.0)
+    ecl_long = math.radians(
+        mean_long + 1.915 * math.sin(mean_anom) + 0.020 * math.sin(2 * mean_anom)
+    )
+    obliquity = math.radians(23.439 - 0.0000004 * day)
+    decl = math.asin(math.sin(obliquity) * math.sin(ecl_long))
+    # Greenwich hour angle of the sun, via GMST
+    gmst = (18.697374558 + 24.06570982441908 * day) % 24.0
+    ra = math.atan2(math.cos(obliquity) * math.sin(ecl_long), math.cos(ecl_long))
+    hour_angle = math.radians((gmst * 15.0 + lon - math.degrees(ra) + 540.0) % 360.0 - 180.0)
+    phi = math.radians(lat)
+    sin_elev = math.sin(phi) * math.sin(decl) + math.cos(phi) * math.cos(decl) * math.cos(hour_angle)
+    return math.degrees(math.asin(max(-1.0, min(1.0, sin_elev))))
+
+
+def _is_night(bbox: tuple[float, float, float, float], t: float) -> bool:
+    lat = 0.5 * (bbox[0] + bbox[2])
+    lon = 0.5 * (bbox[1] + bbox[3])
+    return _solar_elevation_deg(lat, lon, t) < _SOLAR_NIGHT_DEG
+
+
+def _cell_key(lat: float, lon: float) -> tuple[int, int]:
+    return int(math.floor(lat / _CELL)), int(math.floor(lon / _CELL))
+
+
+def _ais_interference_contributions(feed: AisFeed, field: InterferenceField) -> int:
+    """Fold the AIS-self-report and behavioural terms of I(x, t) out of the feed.
+
+    Tech doc, "The ambient field", contributions 2 and 3:
+
+    * *AIS self-reported* -- the rate of UTC-second >= 60 and low
+      position-accuracy among **all** receptions in the cell. This is the
+      transponders' own confession of GNSS trouble, aggregated.
+    * *Behavioural* -- the fraction of tracks in the cell reporting a frozen
+      position while their timestamp advances.
+
+    The seeded scenario hand-authors these; here they are measured off the
+    real feed, which is the whole point of running against live data. Both
+    are computed per 0.25 deg cell per 15-minute step, so they land in the
+    same raster the ADS-B contribution does.
+
+    Note the asymmetry that makes this safe: these two contributions are
+    derived from AIS, the channel an adversary *can* forge, which is exactly
+    why they are weighted below ADS-B in ``interference._W``. A coordinated
+    spoof can push these; it cannot push overflying aircraft.
+    """
+
+    from .interference import STEP_S
+
+    # (cell, step) -> receptions, confessions, and per-MMSI frozen state
+    receptions: dict[tuple[int, int, int], int] = {}
+    confessions: dict[tuple[int, int, int], int] = {}
+    hulls: dict[tuple[int, int, int], set[int]] = {}
+    frozen_hulls: dict[tuple[int, int, int], set[int]] = {}
+
+    last_fix: dict[int, tuple[float, float, float]] = {}   # mmsi -> (lat, lon, t)
+
+    for r in sorted(feed.positions, key=lambda x: x.t):
+        ci, cj = _cell_key(r.lat, r.lon)
+        ck = int(math.floor(r.t / STEP_S))
+        key = (ci, cj, ck)
+
+        receptions[key] = receptions.get(key, 0) + 1
+        if confesses_gnss_trouble(r.utc_second, r.position_accuracy):
+            confessions[key] = confessions.get(key, 0) + 1
+
+        hulls.setdefault(key, set()).add(r.mmsi)
+        prev = last_fix.get(r.mmsi)
+        if prev is not None:
+            plat, plon, pt = prev
+            # identical position with the clock advancing past one report
+            # interval: a frozen fix, the classic denial signature
+            if r.t - pt > 60.0 and plat == r.lat and plon == r.lon:
+                frozen_hulls.setdefault(key, set()).add(r.mmsi)
+        last_fix[r.mmsi] = (r.lat, r.lon, r.t)
+
+    written = 0
+    for key, n in receptions.items():
+        ci, cj, ck = key
+        lat = (ci + 0.5) * _CELL
+        lon = (cj + 0.5) * _CELL
+        t = ck * STEP_S
+        field.add_ais_selfreport(lat, lon, t, frac_utc_ge60=confessions.get(key, 0) / n, n=n)
+        n_hulls = len(hulls.get(key, ()))
+        if n_hulls:
+            field.add_behavioural(lat, lon, t, frac_frozen=len(frozen_hulls.get(key, ())) / n_hulls)
+        written += 1
+    return written
+
+
+def _coverage_from_feed(feed: AisFeed) -> CoverageFn:
+    """A coverage function measured from where receptions actually landed.
+
+    The seeded scenario uses a hand-drawn heuristic ("coverage thins toward
+    the SW end of the corridor"). With a real feed we can do better: a cell
+    the receiver network never hears anything in *is* a poor-coverage cell,
+    and the gap classifier should exculpate silence there. Returns the
+    probability that coverage is poor, which is what ``TrackEngine`` expects.
+    """
+
+    counts: dict[tuple[int, int], int] = {}
+    for r in feed.positions:
+        key = _cell_key(r.lat, r.lon)
+        counts[key] = counts.get(key, 0) + 1
+    busiest = max(counts.values(), default=0)
+
+    def coverage_fn(pos: LatLon, t: float) -> float:
+        if busiest == 0:
+            # heard nothing at all: every gap is a coverage gap, not a signal
+            return 1.0
+        # take the ring's best, so one quiet cell beside a busy one is not
+        # scored as poor coverage
+        ci, cj = _cell_key(pos.lat, pos.lon)
+        here = max(
+            counts.get((ci + di, cj + dj), 0)
+            for di in (-1, 0, 1)
+            for dj in (-1, 0, 1)
+        )
+        return max(0.0, min(1.0, 1.0 - (here / (0.25 * busiest))))
+
+    return coverage_fn
+
+
+def _density_from_feed(feed: AisFeed) -> DensityFn:
+    """Nearby-track count for the slot-collision test, binned for speed.
+
+    The seeded scenario's version is a nested scan over every report, which
+    is fine for 30 hulls and quadratic death on a real basin-wide feed.
+    """
+
+    from .interference import STEP_S
+
+    bins: dict[tuple[int, int, int], set[int]] = {}
+    for r in feed.positions:
+        ci, cj = _cell_key(r.lat, r.lon)
+        ck = int(math.floor(r.t / STEP_S))
+        bins.setdefault((ci, cj, ck), set()).add(r.mmsi)
+
+    def density_fn(pos: LatLon, t: float, mmsi: int) -> int:
+        ci, cj = _cell_key(pos.lat, pos.lon)
+        ck = int(math.floor(t / STEP_S))
+        near: set[int] = set()
+        for di in (-1, 0, 1):          # ~0.75 deg box ~= 40 nm, matching the
+            for dj in (-1, 0, 1):      # radius the gap classifier reasons over
+                for dk in (-1, 0, 1):
+                    near |= bins.get((ci + di, cj + dj, ck + dk), set())
+        near.discard(mmsi)
+        return len(near)
+
+    return density_fn
+
+
+def _contacts_from_tracks(
+    tracks: dict[int, Track], manifest: Manifest, now: float, night: bool
+) -> list[Contact]:
+    """One AIS contact per track, joined to the manifest where one exists."""
+
+    contacts: list[Contact] = []
+    for mmsi, tr in tracks.items():
+        lp = tr.point_at(now) or tr.last_point
+        mm = manifest.match(mmsi=mmsi, at=now)
+        contacts.append(
+            Contact(
+                contact_id=f"AIS-{mmsi}",
+                kind=ContactKind.AIS_ONLY,
+                last_t=lp.t,
+                last_pos=lp.pos,
+                last_sog_kn=lp.derived_sog_kn,
+                last_cog_deg=lp.derived_cog_deg,
+                mmsi=mmsi,
+                imo=tr.static.imo if tr.static else None,
+                name=tr.static.name if tr.static else None,
+                observed_loa_m=None,        # needs EO or SAR; unavailable live
+                track=tr,
+                manifest=mm,
+                associated_ais=(mm is not None),
+                night=night,
+            )
+        )
+    return contacts
+
+
+def _attach_derived_events(contacts: list[Contact], events: list["DerivedEvent"]) -> int:
+    """Hang GFW events on the contacts they describe, as notes only.
+
+    Corroboration, never score: these came out of somebody else's model, and
+    the ledger only accumulates terms this system can defend line by line.
+    """
+
+    by_mmsi: dict[int, Contact] = {c.mmsi: c for c in contacts if c.mmsi is not None}
+    attached = 0
+    for ev in events:
+        for mmsi in (ev.mmsi, ev.counterpart_mmsi):
+            contact = by_mmsi.get(mmsi) if mmsi is not None else None
+            if contact is not None:
+                contact.notes.append(ev.note())
+                attached += 1
+    return attached
+
+
+def build_real_scene(
+    window: "Window",
+    *,
+    manifest_path: str | None = None,
+    aoi_name: str = "Black Sea",
+) -> ScenarioBundle:
+    """Assemble a Scene from real sources over ``window``.
+
+    Picks each layer's live or archive connector from ``window.is_live``, so
+    the same call serves "the last 20 minutes" and "six hours on 14 March".
+    Layers that cannot be fetched are recorded in the returned bundle's
+    ``provenance`` and left empty -- never substituted with synthetic data,
+    which would make a real scene quietly indistinguishable from the demo.
+    """
+
+    from .sources import adsb, ais_store, aisstream, gfw, gpsjam, manifest_file, openmeteo
+    from .sources.base import Provenance, SourceUnavailable
+
+    prov = Provenance(window=window)
+    now = window.t1
+
+    # --- AIS: live stream, or replay of what we recorded before -----
+    feed = AisFeed()
+    try:
+        if window.is_live:
+            feed, report = aisstream.fetch(window)
+            prov.add(report)
+            if feed.positions:
+                # today's stream is tomorrow's archive
+                n = ais_store.record(feed, source="aisstream")
+                prov.add(SourceReport("ais_store", "ais", "live", True,
+                                      f"recorded {n} rows for later replay",
+                                      n, str(ais_store.store_dir())))
+        else:
+            feed, report = ais_store.fetch(window)
+            prov.add(report)
+    except SourceUnavailable as exc:
+        prov.unavailable(exc.source, "ais", exc.reason)
+
+    # --- ambient GNSS interference ---------------------------------
+    field = InterferenceField()
+    try:
+        if window.is_live:
+            field, report = adsb.fetch(window, field)
+        else:
+            field, report = gpsjam.fetch(window, field)
+        prov.add(report)
+    except SourceUnavailable as exc:
+        prov.unavailable(exc.source, "interference", exc.reason)
+
+    # the AIS-derived halves of the field, measured off the feed we just got
+    if feed.positions:
+        n_cells = _ais_interference_contributions(feed, field)
+        prov.add(SourceReport("ais_derived", "interference", window.mode, n_cells > 0,
+                              f"self-report + behavioural terms over {n_cells} cell-steps",
+                              n_cells, "computed from the AIS feed"))
+
+    # --- currents and wind ----------------------------------------
+    env = EnvironmentField()
+    try:
+        env, report = openmeteo.fetch(window)
+        prov.add(report)
+    except SourceUnavailable as exc:
+        prov.unavailable(exc.source, "environment", exc.reason)
+
+    # --- declared transit manifest (operator-supplied only) ---------
+    manifest = Manifest()
+    try:
+        manifest, report = manifest_file.fetch(window, manifest_path)
+        prov.add(report)
+    except SourceUnavailable as exc:
+        prov.unavailable(exc.source, "manifest", exc.reason)
+
+    # --- AIS-derived events, as corroboration ----------------------
+    events: list[DerivedEvent] = []
+    try:
+        events, report = gfw.fetch(window)
+        prov.add(report)
+    except SourceUnavailable as exc:
+        prov.unavailable(exc.source, "derived_events", exc.reason)
+
+    # --- EO: no public feed exists for these sites ------------------
+    prov.unavailable(
+        "eo", "eo",
+        "no public feed for the coastal EO/thermal sites; simulated in the seeded "
+        "scenario only (build plan Section 9)",
+    )
+
+    # --- tracks, with coverage and density measured from the feed ---
+    gf = _geofences()
+
+    def manifest_silence_fn(mmsi: int, t: float, pos: LatLon) -> bool:
+        return manifest.is_manifested(mmsi, t) and gf.corridors[0].deviation_nm(pos) < 6.0
+
+    engine = TrackEngine(
+        coverage_fn=_coverage_from_feed(feed),
+        density_fn=_density_from_feed(feed),
+        manifest_silence_fn=manifest_silence_fn,
+    )
+    tracks = engine.build(feed)
+
+    night = _is_night(window.bbox, now)
+    contacts = _contacts_from_tracks(tracks, manifest, now, night)
+    n_attached = _attach_derived_events(contacts, events)
+    if events:
+        prov.add(SourceReport("gfw", "derived_events", "archive", True,
+                              f"{n_attached} event notes attached to contacts",
+                              n_attached, "join on MMSI"))
+
+    scene = Scene(
+        now=now,
+        aoi_name=aoi_name,
+        tracks=tracks,
+        contacts=contacts,
+        manifest=manifest,
+        geofences=gf,
+        interference=field,
+        environment=env,
+        cameras=_cameras(),          # real sites, no detections wired
+        protected_assets=[],         # needs the manifest / port-state layer
+        ports=BASIN_PORTS,
+        occupied_ports=OCCUPIED_PORTS,
+    )
+    return ScenarioBundle(scene=scene, feed=feed, provenance=prov, derived_events=events)
+
+
+def build_live_scene(
+    *, listen_s: float = 120.0, manifest_path: str | None = None
+) -> ScenarioBundle:
+    """A scene from feeds running right now.
+
+    ``listen_s`` is how long the AIS WebSocket is held open; the other
+    layers are point queries and return immediately. Two minutes is enough
+    to hear the basin's steady traffic without stalling a demo, but a
+    thin-coverage window may legitimately produce very few tracks -- the
+    build plan is explicit that Black Sea AIS gaps are normal, not signal.
+    """
+
+    from .sources.base import Window
+
+    t1 = time.time()
+    return build_real_scene(Window(t1 - listen_s, t1), manifest_path=manifest_path)
+
+
+def build_archive_scene(
+    at: float | str,
+    *,
+    window_s: float = WINDOW_S,
+    manifest_path: str | None = None,
+) -> ScenarioBundle:
+    """A scene from archived data for a window ending at ``at``.
+
+    ``at`` is epoch seconds or an ISO-8601 timestamp. This is the mode
+    retro-validation and forensic replay want: pick the hour an incident
+    happened and rebuild what the watch picture looked like then.
+    """
+
+    from .sources.base import Window
+
+    if isinstance(at, str):
+        text = at.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        t1 = dt.timestamp()
+    else:
+        t1 = float(at)
+    return build_real_scene(Window(t1 - window_s, t1), manifest_path=manifest_path)

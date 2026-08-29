@@ -4,7 +4,8 @@ We do not decode NMEA/AIVDM here (``pyais`` does that in the real ingest
 worker). This module is the normalised shape the rest of the pipeline
 consumes, plus the ITU semantics that let a jammed transponder *confess* its
 own GNSS trouble (tech doc: "a first-party confession of GNSS trouble, and a
-spoofer has no reason to set them").
+spoofer has no reason to set them") and the message-5 ship-and-cargo type
+code that says what kind of hull is claiming to be there.
 """
 
 from __future__ import annotations
@@ -51,6 +52,89 @@ def confesses_gnss_trouble(utc_second: int | None, position_accuracy: bool | Non
     if position_accuracy is False:
         return True
     return False
+
+
+class VesselClass(str, Enum):
+    """Coarse vessel class, from the AIS message-5 ship-and-cargo type code.
+
+    ITU-R M.1371 encodes type as two digits: the first is the broad category,
+    the second the cargo/hazard subdivision. The subdivision matters for
+    port-state work but not for us, so this collapses to the categories that
+    actually change how a contact should be read and drawn.
+    """
+
+    CARGO = "cargo"
+    TANKER = "tanker"
+    PASSENGER = "passenger"
+    FISHING = "fishing"
+    TUG = "tug"                # towing, tug, port tender, pilot
+    HIGH_SPEED = "high_speed"  # WIG and high-speed craft
+    SPECIAL = "special"        # military, law enforcement, SAR, dredging, diving
+    PLEASURE = "pleasure"      # sailing and pleasure craft
+    OTHER = "other"            # reported, but not a category we separate
+    UNKNOWN = "unknown"        # never reported one
+
+
+# Nominal length by class, for hulls that report a type but no dimensions.
+# Deliberately absent for UNKNOWN: a hull that told us nothing gets no
+# invented size, the same way an unobserved interference cell gets no
+# invented value.
+NOMINAL_LOA_M: dict[VesselClass, float] = {
+    VesselClass.CARGO: 150.0,
+    VesselClass.TANKER: 180.0,
+    VesselClass.PASSENGER: 100.0,
+    VesselClass.FISHING: 25.0,
+    VesselClass.TUG: 30.0,
+    VesselClass.HIGH_SPEED: 40.0,
+    VesselClass.SPECIAL: 50.0,
+    VesselClass.PLEASURE: 15.0,
+    VesselClass.OTHER: 60.0,
+}
+
+
+def classify_ship_type(code: int | None) -> VesselClass:
+    """Map an AIS ship-and-cargo type code to a :class:`VesselClass`."""
+
+    if code is None:
+        return VesselClass.UNKNOWN
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        return VesselClass.UNKNOWN
+    if not 1 <= code <= 99:
+        return VesselClass.UNKNOWN      # 0 and out-of-range mean "not available"
+
+    tens = code // 10
+    if tens == 3:
+        return {
+            30: VesselClass.FISHING,
+            31: VesselClass.TUG,
+            32: VesselClass.TUG,
+            33: VesselClass.SPECIAL,    # dredging
+            34: VesselClass.SPECIAL,    # diving
+            35: VesselClass.SPECIAL,    # military
+            36: VesselClass.PLEASURE,   # sailing
+            37: VesselClass.PLEASURE,
+        }.get(code, VesselClass.OTHER)
+    if tens in (2, 4):
+        return VesselClass.HIGH_SPEED   # 20-29 WIG, 40-49 high-speed craft
+    if tens == 5:
+        return {
+            50: VesselClass.TUG,        # pilot vessel
+            51: VesselClass.SPECIAL,    # search and rescue
+            52: VesselClass.TUG,
+            53: VesselClass.TUG,        # port tender
+            54: VesselClass.SPECIAL,    # anti-pollution
+            55: VesselClass.SPECIAL,    # law enforcement
+            58: VesselClass.SPECIAL,    # medical transport
+        }.get(code, VesselClass.SPECIAL)
+    if tens == 6:
+        return VesselClass.PASSENGER
+    if tens == 7:
+        return VesselClass.CARGO
+    if tens == 8:
+        return VesselClass.TANKER
+    return VesselClass.OTHER            # 9x "other type"
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +212,10 @@ class AisStaticReport:
         if self.to_port_m is None or self.to_starboard_m is None:
             return None
         return self.to_port_m + self.to_starboard_m
+
+    @property
+    def vessel_class(self) -> VesselClass:
+        return classify_ship_type(self.ship_type)
 
 
 @dataclass(slots=True)

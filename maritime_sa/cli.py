@@ -1,9 +1,19 @@
 """Command-line entry point: run the whole scenario without a browser.
 
-    python -m maritime_sa.cli demo         # watch queue + evidence cards
-    python -m maritime_sa.cli forensic     # build + verify the incident package
-    python -m maritime_sa.cli retro        # retro-validation metrics
-    python -m maritime_sa.cli serve        # uvicorn on :8000
+    python -m maritime_sa.cli demo              # seeded scenario, offline
+    python -m maritime_sa.cli demo --live       # live feeds, window ending now
+    python -m maritime_sa.cli demo --at 2026-03-14T02:00Z   # archived window
+    python -m maritime_sa.cli record --for 15m  # record live AIS for replay
+    python -m maritime_sa.cli sources           # what each data layer can reach
+    python -m maritime_sa.cli forensic          # build + verify the incident package
+    python -m maritime_sa.cli retro             # retro-validation metrics
+    python -m maritime_sa.cli serve             # uvicorn on :8000
+
+``demo`` defaults to the seeded synthetic scenario so the tool still runs
+with no keys and no network. ``--live`` and ``--at`` switch it onto the real
+connectors in :mod:`maritime_sa.sources`, and print the per-layer provenance
+first -- what was real, what was archived, and what degraded -- because a
+thin real picture and a complete simulated one must never look alike.
 """
 
 from __future__ import annotations
@@ -15,11 +25,43 @@ import sys
 from .forensic import EXPORTS
 from .pipeline import evidence_card, run_forensic, run_watch
 from .retro import run_retro
-from .scenario import build_watch_scene, historical_incident
+from .scenario import (
+    build_archive_scene,
+    build_live_scene,
+    build_watch_scene,
+    historical_incident,
+)
+
+
+def _duration(text: str) -> float:
+    """Parse ``90``, ``15m``, ``6h`` or ``2d`` into seconds."""
+
+    text = text.strip().lower()
+    units = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    if text and text[-1] in units:
+        return float(text[:-1]) * units[text[-1]]
+    return float(text)
+
+
+def _build_bundle(args: argparse.Namespace):
+    """Pick the scene source from the flags: seeded, live, or archived."""
+
+    manifest = getattr(args, "manifest", None)
+    if getattr(args, "at", None):
+        return build_archive_scene(args.at, window_s=_duration(args.window), manifest_path=manifest)
+    if getattr(args, "live", False):
+        return build_live_scene(listen_s=_duration(args.listen), manifest_path=manifest)
+    return build_watch_scene()
 
 
 def _demo(args: argparse.Namespace) -> int:
-    bundle = build_watch_scene()
+    bundle = _build_bundle(args)
+    if bundle.provenance is not None:
+        print("\n" + bundle.provenance.render())
+        if not bundle.scene.contacts:
+            print("\nNo contacts in this window. With the AIS layer degraded that is the "
+                  "expected result, not a clear sea -- see the provenance above.")
+            return 0
     result = run_watch(bundle.scene, bundle.feed)
     pr = result.prioritisation
 
@@ -87,6 +129,51 @@ def _retro(args: argparse.Namespace) -> int:
     return 0 if report.n_pass == len(report.cases) else 1
 
 
+def _record(args: argparse.Namespace) -> int:
+    """Hold the live AIS stream open and append everything heard to the store.
+
+    This is what makes archived runs possible at all: no free API serves
+    historical raw Black Sea AIS, so the archive is whatever this system
+    recorded while it was running (see :mod:`maritime_sa.sources.ais_store`).
+    """
+
+    import time
+
+    from .sources import ais_store, aisstream
+    from .sources.base import SourceUnavailable, Window
+
+    seconds = _duration(args.duration)
+    t0 = time.time()
+    print(f"recording live AIS for {int(seconds)}s ...")
+    try:
+        feed, report = aisstream.fetch(Window(t0, t0 + seconds))
+    except SourceUnavailable as exc:
+        print(f"  cannot record: {exc}")
+        return 1
+    n = ais_store.record(feed, source="aisstream")
+    print(f"  {report.detail}")
+    print(f"  wrote {n} rows to {ais_store.store_dir()}")
+    print("\n  store coverage (day, rows):")
+    for day, count in ais_store.coverage():
+        print(f"    {day}  {count:>8}")
+    return 0
+
+
+def _sources(args: argparse.Namespace) -> int:
+    """Probe every layer and print what is reachable, without building a scene."""
+
+    bundle = _build_bundle(args) if args.at else _build_live_probe()
+    print("\n" + bundle.provenance.render())
+    real = [r.layer for r in bundle.provenance.reports if r.ok]
+    print(f"\n  real layers: {', '.join(sorted(set(real))) or 'none'}")
+    print(f"  degraded   : {', '.join(bundle.provenance.degraded_layers) or 'none'}")
+    return 0
+
+
+def _build_live_probe():
+    return build_live_scene(listen_s=5.0)
+
+
 def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -98,10 +185,26 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="maritime-sa", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    d = sub.add_parser("demo", help="run watch mode against the seeded scenario")
+    d = sub.add_parser("demo", help="run watch mode (seeded by default; --live / --at for real data)")
     d.add_argument("--cards", nargs="*", help="contact ids to print evidence cards for")
     d.add_argument("--json", action="store_true")
+    d.add_argument("--live", action="store_true", help="build the scene from live feeds instead")
+    d.add_argument("--at", metavar="WHEN",
+                   help="build from archived data for a window ending at this ISO-8601 time")
+    d.add_argument("--window", default="6h", help="archived window length (default 6h)")
+    d.add_argument("--listen", default="120s", help="how long to hold the live AIS stream open")
+    d.add_argument("--manifest", metavar="PATH",
+                   help="declared-transit JSON (overrides $MARITIME_MANIFEST)")
     d.set_defaults(func=_demo)
+
+    rec = sub.add_parser("record", help="record live AIS into the replay store, for archived runs")
+    rec.add_argument("--for", dest="duration", default="15m", help="how long to record (default 15m)")
+    rec.set_defaults(func=_record)
+
+    src = sub.add_parser("sources", help="show what each data layer can currently reach")
+    src.add_argument("--at", metavar="WHEN", help="probe the archived path for this time instead")
+    src.add_argument("--window", default="6h")
+    src.set_defaults(func=_sources)
 
     f = sub.add_parser("forensic", help="build and verify the historical incident package")
     f.add_argument("--export", choices=sorted(EXPORTS), help="also print one export shape")

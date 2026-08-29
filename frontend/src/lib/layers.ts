@@ -2,6 +2,7 @@ import * as turf from "@turf/turf";
 import type { Feature, FeatureCollection, Point } from "geojson";
 import type { Map as MlMap } from "maplibre-gl";
 import type { Contact, WatchScene } from "./types";
+import { iconId, registerShipIcons, type VesselClass } from "./shipIcons";
 
 // ---------------------------------------------------------------------------
 // palette
@@ -66,6 +67,13 @@ export function contactsToGeoJSON(scene: WatchScene): FeatureCollection<Point> {
         hasCog: c.last_cog_deg != null && (c.last_sog_kn ?? 0) > 0.5,
         cooperative: c.is_cooperative,
         priority: c.queue?.priority ?? 0,
+        vesselClass: (c.vessel_class ?? "unknown") as VesselClass,
+        // icon-size interpolates on this, so it must always be a number.
+        // UNKNOWN_LOA_M is a drawing default only -- loaKnown carries whether
+        // we actually have a length, so the UI never states one we invented.
+        loa: c.loa_m ?? UNKNOWN_LOA_M,
+        loaKnown: c.loa_m != null,
+        icon: iconId((c.vessel_class ?? "unknown") as VesselClass, contactColorKey(c)),
       },
     });
   }
@@ -74,11 +82,46 @@ export function contactsToGeoJSON(scene: WatchScene): FeatureCollection<Point> {
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
+// Length overall (m) -> icon scale. Deliberately compressed: a 250 m tanker
+// is ~10x the length of a 25 m trawler, but drawn 10x it would swamp the map,
+// so the ramp is roughly logarithmic. It preserves the ordering an operator
+// needs -- big ship, normal ship, small boat -- without pretending to be a
+// scale drawing.
+const UNKNOWN_LOA_M = 60;
+
+const LOA_SCALE: any = [
+  "interpolate",
+  ["linear"],
+  ["get", "loa"],
+  5, 0.38,
+  25, 0.52,
+  60, 0.68,
+  100, 0.82,
+  150, 0.96,
+  200, 1.1,
+  300, 1.28,
+];
+
+// Zoom multiplier on top: readable at basin scale, not gigantic at berth scale.
+const sizedAt = (k: number): any => ["*", LOA_SCALE, k];
+
+export const CONTACT_ICON_SIZE: any = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  4, sizedAt(0.62),
+  7, sizedAt(0.92),
+  10, sizedAt(1.25),
+];
+
 // ---------------------------------------------------------------------------
 // map wiring
 // ---------------------------------------------------------------------------
 
 export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interference: FeatureCollection) {
+  // must precede the contact layer that references these images by id
+  registerShipIcons(map);
+
   map.addSource("scene", { type: "geojson", data: sceneGeo });
   map.addSource("interference", { type: "geojson", data: interference });
   map.addSource("contacts", { type: "geojson", data: EMPTY });
@@ -275,41 +318,22 @@ export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interferen
     paint: { "text-color": "#ffd60a", "text-halo-color": "#0b0f14", "text-halo-width": 1.2 },
   });
 
-  // --- contacts: heading wedge, dot, rank label ---
-  const colorExpr: any = ["match", ["get", "colorKey"]];
-  for (const [k, v] of Object.entries(STATUS_COLOR)) colorExpr.push(k, v);
-  colorExpr.push("#5b6472");
-
+  // --- contacts: hull silhouette, selection ring, rank label ---
+  // Hull silhouette: shape = vessel class, size = length, colour = verdict.
+  // Rotated to COG, so the fleet reads as a traffic picture rather than dots.
   map.addLayer({
-    id: "contact-heading",
+    id: "contact-ship",
     type: "symbol",
     source: "contacts",
-    filter: ["==", ["get", "hasCog"], true],
     layout: {
-      "text-field": "→",
-      "text-size": 18,
-      "text-rotate": ["get", "cog"],
-      "text-rotation-alignment": "map",
-      "text-allow-overlap": true,
-    },
-    paint: { "text-color": colorExpr, "text-halo-color": "#0b0f14", "text-halo-width": 1 },
-  });
-  map.addLayer({
-    id: "contact-dot",
-    type: "circle",
-    source: "contacts",
-    paint: {
-      "circle-radius": [
-        "case",
-        ["==", ["get", "colorKey"], "queue-critical"],
-        7,
-        ["==", ["get", "status"], "queue"],
-        6,
-        4,
-      ],
-      "circle-color": colorExpr,
-      "circle-stroke-color": "#0b0f14",
-      "circle-stroke-width": 1.5,
+      "icon-image": ["get", "icon"],
+      "icon-size": CONTACT_ICON_SIZE,
+      "icon-rotate": ["get", "cog"],
+      "icon-rotation-alignment": "map",
+      // never drop a contact for label collision: a hidden hull in a
+      // 14-strong cluster is exactly the one somebody needs to see
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
     },
   });
   map.addLayer({
@@ -318,7 +342,7 @@ export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interferen
     source: "contacts",
     filter: ["==", ["get", "contact_id"], "__none__"],
     paint: {
-      "circle-radius": 11,
+      "circle-radius": 18,
       "circle-color": "rgba(0,0,0,0)",
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 2,
@@ -336,7 +360,7 @@ export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interferen
         ["get", "label"],
       ],
       "text-size": 10,
-      "text-offset": [0, 1.4],
+      "text-offset": [0, 2.0],
       "text-anchor": "top",
       "text-optional": true,
     },

@@ -1,0 +1,49 @@
+{
+  "_comment": [
+    "Declared transit manifest -- the cooperative-track source (build plan Section 0).",
+    "Point MARITIME_MANIFEST at a file in this shape, or pass --manifest.",
+    "In the real system this is reconstructed from USPA corridor reporting plus",
+    "published arrival/departure notices. It is never derived from AIS: that is the",
+    "one inversion the whole detector rests on.",
+    "etd/eta accept epoch seconds or ISO-8601. corridor_id defaults to ODESA-SW-01;",
+    "the other declared corridors are CONSTANTA-BOSPHORUS, BOSPHORUS-CAUCASUS and",
+    "GEORGIA-BOSPHORUS."
+  ],
+  "transits": [
+    {
+      "transit_id": "CRV-2601",
+      "mmsi": 636020115,
+      "imo": 9411010,
+      "vessel_name": "MV KATERYNA",
+      "flag": "Liberia",
+      "declared_loa_m": 190.0,
+      "declared_beam_m": 32.0,
+      "origin_port": "Pivdennyi",
+      "dest_port": "Constanta",
+      "etd": "2026-03-14T00:00:00Z",
+      "eta": "2026-03-14T18:00:00Z",
+      "corridor_id": "ODESA-SW-01",
+      "cargo": "grain",
+      "crew": 21,
+      "master_contactable": true,
+      "laden": true
+    },
+    {
+      "transit_id": "BSN-3101",
+      "mmsi": 237704000,
+      "imo": 9401110,
+      "vessel_name": "MV AEGEAN CARRIER",
+      "flag": "Greece",
+      "declared_loa_m": 179.0,
+      "declared_beam_m": 30.0,
+      "origin_port": "Constanta",
+      "dest_port": "Bosphorus N",
+      "etd": "2026-03-13T22:00:00Z",
+      "eta": "2026-03-14T12:00:00Z",
+      "corridor_id": "CONSTANTA-BOSPHORUS",
+      "cargo": "grain",
+      "crew": 20,
+      "laden": true
+    }
+  ]
+}

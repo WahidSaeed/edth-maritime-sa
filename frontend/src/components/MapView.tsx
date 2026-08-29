@@ -66,7 +66,7 @@ export default function MapView({
       }
       loadedRef.current = true;
 
-      const pickLayers = ["contact-dot", "contact-heading"];
+      const pickLayers = ["contact-ship"];
       map.on("click", (e) => {
         const hits = map.queryRenderedFeatures(e.point, { layers: pickLayers });
         if (hits.length) {

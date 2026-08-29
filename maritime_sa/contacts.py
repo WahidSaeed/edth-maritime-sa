@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from .ais import NOMINAL_LOA_M, VesselClass
 from .eo import Camera, EoTrack
 from .geodesy import LatLon
 from .manifest import ManifestMatch
@@ -72,6 +73,48 @@ class Contact:
             return 1.0
         return min(et.mean_visibility() for _, et in self.eo_tracks)
 
+    @property
+    def vessel_class(self) -> VesselClass:
+        """What kind of hull this claims to be, from its AIS message 5.
+
+        Identity evidence, so exactly as trustworthy as the rest of the
+        static report -- an impostor picks its own type code. It says what to
+        *draw*, never what to believe.
+        """
+
+        static = self.track.static if self.track is not None else None
+        return static.vessel_class if static is not None else VesselClass.UNKNOWN
+
+    @property
+    def loa_m(self) -> float | None:
+        """Best available length overall, in metres.
+
+        Preference order, most to least trustworthy: measured by EO or SAR,
+        then the hull's own AIS dimensions, then the declared manifest, then
+        a nominal figure for the class. ``loa_source`` reports which one
+        answered, because "observed 250 m against a declared 120 m" is a
+        ledger term (:mod:`maritime_sa.detectors`), not a rounding detail.
+        """
+
+        return self._loa()[0]
+
+    @property
+    def loa_source(self) -> str | None:
+        """Which of the four length sources ``loa_m`` actually used."""
+
+        return self._loa()[1]
+
+    def _loa(self) -> tuple[float | None, str | None]:
+        if self.observed_loa_m is not None:
+            return self.observed_loa_m, "observed"
+        static = self.track.static if self.track is not None else None
+        if static is not None and static.loa_m:
+            return static.loa_m, "ais_static"
+        if self.manifest is not None and self.manifest.transit.declared_loa_m:
+            return self.manifest.transit.declared_loa_m, "manifest"
+        nominal = NOMINAL_LOA_M.get(self.vessel_class)
+        return (nominal, "nominal_for_class") if nominal is not None else (None, None)
+
     def bearings(self) -> list[tuple[float, float, str]]:
         out: list[tuple[float, float, str]] = []
         for cam, et in self.eo_tracks:
@@ -91,6 +134,9 @@ class Contact:
             "imo": self.imo,
             "name": self.name,
             "observed_loa_m": self.observed_loa_m,
+            "vessel_class": self.vessel_class.value,
+            "loa_m": self.loa_m,
+            "loa_source": self.loa_source,
             "is_manifested": self.is_manifested,
             "is_cooperative": self.is_cooperative,
             "associated_ais": self.associated_ais,

@@ -14,6 +14,16 @@ services:
     environment:
       # Browser hits the frontend origin; the frontend server proxies to api.
       MARITIME_CORS_ORIGINS: "http://localhost:3000,http://127.0.0.1:3000"
+      # Scene source: synthetic (default, offline) | live | archive.
+      # For live/archive, pass the free keys through and keep the cache and
+      # the AIS replay store on a volume so recorded days survive a restart.
+      MARITIME_SCENE_SOURCE: "${MARITIME_SCENE_SOURCE:-synthetic}"
+      MARITIME_SCENE_AT: "${MARITIME_SCENE_AT:-}"
+      MARITIME_CACHE_DIR: "/data/cache"
+      AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
+      GFW_API_TOKEN: "${GFW_API_TOKEN:-}"
+    volumes:
+      - maritime-data:/data
     healthcheck:
       test:
         - CMD
@@ -40,3 +50,8 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  # AIS replay store + archived-response cache: today's live stream is
+  # tomorrow's archive, so this must outlive the container.
+  maritime-data:

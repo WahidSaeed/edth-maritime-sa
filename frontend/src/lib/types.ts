@@ -68,6 +68,9 @@ export interface Contact {
   imo: number | null;
   name: string | null;
   observed_loa_m: number | null;
+  vessel_class: string;             // maritime_sa.ais.VesselClass
+  loa_m: number | null;             // best available length overall, metres
+  loa_source: "observed" | "ais_static" | "manifest" | "nominal_for_class" | null;
   is_manifested: boolean;
   is_cooperative: boolean;
   associated_ais: boolean;

@@ -15,7 +15,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+# Real data connectors (maritime_sa.sources). The offline seeded scenario
+# needs none of these: httpx for the REST sources, websockets for the
+# aisstream.io live feed, h3 to decode gpsjam's daily tile ids.
+live = ["httpx>=0.27", "websockets>=12", "h3>=4"]
+dev = ["pytest>=8", "httpx>=0.27", "websockets>=12", "h3>=4"]
 
 [project.scripts]
 maritime-sa = "maritime_sa.cli:main"
@@ -27,3 +31,6 @@ include = ["maritime_sa*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "network: hits a live public API; deselect with -m 'not network'",
+]

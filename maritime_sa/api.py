@@ -2,8 +2,22 @@
 
 Demo profile (build plan Section 5): this API plus a static frontend on
 Vercel, workers local. Field profile: the same app in one container, offline.
-The seeded scenario is built lazily on first request so every endpoint works
-with no external dependency and no startup hook.
+The scene is built lazily on first request so every endpoint works with no
+external dependency and no startup hook.
+
+Which scene it builds is configuration, not a code path:
+
+    MARITIME_SCENE_SOURCE = synthetic (default) | live | archive
+    MARITIME_SCENE_AT     = ISO-8601 instant the archived window ends at
+    MARITIME_SCENE_WINDOW = archived window length in seconds (default 6h)
+    MARITIME_SCENE_LISTEN = seconds to hold the live AIS stream (default 120)
+    MARITIME_MANIFEST     = path to the declared-transit JSON
+
+The default stays synthetic so a fresh deployment answers every endpoint
+offline. In the two real modes ``GET /provenance`` reports which layers were
+actually fetched and which degraded, and every scene payload carries the
+same summary -- a client must be able to tell a thin real picture from a
+complete simulated one.
 """
 
 from __future__ import annotations
@@ -16,7 +30,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .forensic import EXPORTS
 from .pipeline import WatchResult, evidence_card, run_forensic, run_watch
-from .scenario import build_watch_scene, historical_incident
+from .scenario import (
+    build_archive_scene,
+    build_live_scene,
+    build_watch_scene,
+    historical_incident,
+)
 from .webmap import interference_field_geo, scene_geo, track_geo, watch_scene
 
 app = FastAPI(
@@ -41,12 +60,57 @@ app.add_middleware(
 _STATE: dict[str, Any] = {}
 
 
+def _build_configured_bundle():
+    """Build the scene the environment asks for: seeded, live, or archived."""
+
+    source = os.environ.get("MARITIME_SCENE_SOURCE", "synthetic").strip().lower()
+    manifest = os.environ.get("MARITIME_MANIFEST") or None
+    if source == "live":
+        listen = float(os.environ.get("MARITIME_SCENE_LISTEN", "120"))
+        return build_live_scene(listen_s=listen, manifest_path=manifest)
+    if source == "archive":
+        at = os.environ.get("MARITIME_SCENE_AT", "").strip()
+        if not at:
+            raise HTTPException(500, "MARITIME_SCENE_SOURCE=archive requires MARITIME_SCENE_AT")
+        window = float(os.environ.get("MARITIME_SCENE_WINDOW", str(6 * 3600)))
+        return build_archive_scene(at, window_s=window, manifest_path=manifest)
+    if source != "synthetic":
+        raise HTTPException(500, f"unknown MARITIME_SCENE_SOURCE {source!r}")
+    return build_watch_scene()
+
+
+def _bundle():
+    if "bundle" not in _STATE:
+        _STATE["bundle"] = _build_configured_bundle()
+    return _STATE["bundle"]
+
+
 def _watch() -> WatchResult:
     if "watch" not in _STATE:
-        bundle = build_watch_scene()
-        _STATE["bundle"] = bundle
+        bundle = _bundle()
         _STATE["watch"] = run_watch(bundle.scene, bundle.feed)
     return _STATE["watch"]
+
+
+def _provenance_summary() -> dict[str, Any]:
+    """Per-layer data provenance, in the shape every scene payload carries.
+
+    For the seeded scenario this says so plainly rather than omitting the
+    field, so a client never has to infer "simulated" from a missing key.
+    """
+
+    bundle = _bundle()
+    if bundle.provenance is None:
+        return {
+            "mode": "synthetic",
+            "real": False,
+            "detail": "seeded offline scenario (build plan Sections 7 and 9)",
+            "degraded_layers": [],
+        }
+    prov = bundle.provenance.to_dict()
+    prov["mode"] = bundle.provenance.window.mode
+    prov["real"] = True
+    return prov
 
 
 def _forensic_inputs():
@@ -66,7 +130,53 @@ def healthz() -> dict[str, Any]:
         "aoi": w.scene.aoi_name,
         "contacts": len(w.scene.contacts),
         "queue_len": len(w.prioritisation.queue),
+        "provenance": _provenance_summary(),
     }
+
+
+@app.get("/provenance")
+def provenance() -> dict[str, Any]:
+    """Where this scene's data came from, layer by layer.
+
+    Build plan Section 9 ("real vs simulated -- disclose plainly") as an
+    endpoint: which layers are live, which are archived, which degraded and
+    why. A client showing a clear sea must be able to check whether the
+    sensors were actually looking.
+    """
+
+    return _provenance_summary()
+
+
+@app.post("/scene/refresh")
+def scene_refresh() -> dict[str, Any]:
+    """Rebuild the scene from its configured source.
+
+    In live mode this pulls a fresh window (and holds the AIS stream open
+    for MARITIME_SCENE_LISTEN seconds, so it is not a cheap call). For the
+    seeded scenario it is a no-op rebuild.
+    """
+
+    _STATE.clear()
+    w = _watch()
+    return {
+        "ok": True,
+        "now": w.scene.now,
+        "contacts": len(w.scene.contacts),
+        "queue_len": len(w.prioritisation.queue),
+        "provenance": _provenance_summary(),
+    }
+
+
+@app.get("/events/derived")
+def derived_events() -> dict[str, Any]:
+    """AIS-derived events (GFW encounters, gaps, loitering, port visits).
+
+    Corroboration only -- these come from somebody else's model and carry no
+    ledger weight of their own. Empty for the seeded scenario.
+    """
+
+    bundle = _bundle()
+    return {"events": [e.to_dict() for e in bundle.derived_events]}
 
 
 @app.get("/watch/queue")
@@ -75,6 +185,7 @@ def watch_queue(top: int = 10) -> dict[str, Any]:
     return {
         "now": w.scene.now,
         "aoi": w.scene.aoi_name,
+        "provenance": _provenance_summary(),
         "queue": [q.to_dict() for q in w.prioritisation.queue[:top]],
         "monitoring": [q.to_dict() for q in w.prioritisation.monitoring],
         "suppressed": [q.to_dict() for q in w.prioritisation.suppressed],
