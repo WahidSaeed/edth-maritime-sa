@@ -21,7 +21,7 @@ from .tracks import Track
 @dataclass(slots=True)
 class Scene:
     now: float
-    aoi_name: str = "Greater Odesa approaches"
+    aoi_name: str = "Black Sea"
     tracks: dict[int, Track] = field(default_factory=dict)
     contacts: list[Contact] = field(default_factory=list)
     manifest: Manifest = field(default_factory=Manifest)
@@ -30,6 +30,7 @@ class Scene:
     environment: EnvironmentField = field(default_factory=EnvironmentField)
     cameras: dict[str, Camera] = field(default_factory=dict)
     protected_assets: list[ProtectedAsset] = field(default_factory=list)
+    ports: dict[str, tuple[float, float]] = field(default_factory=dict)           # name -> (lat, lon)
     occupied_ports: dict[str, tuple[float, float]] = field(default_factory=dict)  # name -> (lat, lon)
     cleared_contacts: set[str] = field(default_factory=set)   # restraint term input
     covered_contacts: set[str] = field(default_factory=set)

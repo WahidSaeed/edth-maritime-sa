@@ -20,7 +20,7 @@ from .scenario import build_watch_scene, historical_incident
 from .webmap import interference_field_geo, scene_geo, track_geo, watch_scene
 
 app = FastAPI(
-    title="Maritime SA -- Greater Odesa approaches",
+    title="Maritime SA -- Black Sea",
     version="0.1.0",
     description="Ranked contacts of concern + evidence cards + forensic packages. "
     "Classifies and prioritises only; no engagement interface (build plan Section 11).",

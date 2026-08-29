@@ -23,7 +23,7 @@ def _demo(args: argparse.Namespace) -> int:
     result = run_watch(bundle.scene, bundle.feed)
     pr = result.prioritisation
 
-    print(f"\nGREATER ODESA APPROACHES -- watch mode  (now = {int(bundle.scene.now)})")
+    print(f"\n{bundle.scene.aoi_name.upper()} -- watch mode  (now = {int(bundle.scene.now)})")
     print(f"{len(bundle.scene.contacts)} contacts, {len(pr.queue)} in the dispatch queue, "
           f"{len(pr.suppressed)} suppressed\n")
     print(f"{'#':>2}  {'contact':<16} {'P':>5} {'dB':>6}  {'action':<20} {'deadline':>9}  kinds")

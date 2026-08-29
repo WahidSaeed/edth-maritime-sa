@@ -1,6 +1,7 @@
-"""Threat-behaviour detectors for the Odesa approach (build plan Section 4D).
+"""Threat-behaviour detectors for the Black Sea AOI (build plan Section 4D).
 
-Ordered by how much they matter in this AOI:
+Ordered by how much they matter, tuned to the NW shelf off Odesa where the
+scored traffic is:
 
 1. small, fast, low-freeboard contact closing on a port or an anchored
    merchant -- detect the wake, not the hull; minutes matter, so this

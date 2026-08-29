@@ -200,6 +200,34 @@ export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interferen
     },
   });
 
+  // --- basin ports ---
+  map.addLayer({
+    id: "port",
+    type: "circle",
+    source: "scene",
+    filter: ["==", ["get", "layer"], "port"],
+    paint: {
+      "circle-radius": 3,
+      "circle-color": "#8a94a6",
+      "circle-stroke-color": "#0b0f14",
+      "circle-stroke-width": 1,
+    },
+  });
+  map.addLayer({
+    id: "port-label",
+    type: "symbol",
+    source: "scene",
+    minzoom: 5.5,
+    filter: ["==", ["get", "layer"], "port"],
+    layout: {
+      "text-field": ["get", "name"],
+      "text-size": 9,
+      "text-offset": [0, 0.9],
+      "text-anchor": "top",
+    },
+    paint: { "text-color": "#9aa4b2", "text-halo-color": "#0b0f14", "text-halo-width": 1.1 },
+  });
+
   // --- occupied ports ---
   map.addLayer({
     id: "occupied-port",

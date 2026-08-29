@@ -1,4 +1,4 @@
-# Maritime SA — Greater Odesa approaches
+# Maritime SA — Black Sea
 
 Reference implementation of the build plan in `maritime-sa-build-plan.md`
 (EDTH Hamburg challenge #02, reframed from the Baltic cable case to the
@@ -56,10 +56,17 @@ pytest -q
 
 ## Seeded scenario (`scenario.py`)
 
-A reproducible 6‑hour window in the Greater Odesa approaches:
+A reproducible 6‑hour window over the Black Sea basin. The scored vignettes
+play out on the NW shelf off Odesa; the rest of the basin is there as
+context — the Constanta/Bosphorus and Caucasus shipping lanes, ~16 ports
+from Izmail to Batumi, coastal EO sites on the Romanian, Turkish and
+Georgian shores, and the historical basin‑wide GNSS‑interference
+climatology (a persistent elevated band over occupied Crimea and the
+eastern basin).
 
-- 6 manifested merchants on the declared corridor; two go **defensively
-  dark** mid‑transit (classified as such, not flagged).
+- 6 manifested merchants on the declared Odesa corridor; two go
+  **defensively dark** mid‑transit (classified as such, not flagged). 6 more
+  run the other basin lanes, routine and left alone.
 - A **GNSS‑denial footprint** with ~14 non‑cooperative hulls degrading
   together — exculpated by the neighbourhood test and the ADS‑B‑corroborated
   interference field, and routed to *monitoring*, not the dispatch queue.

@@ -13,7 +13,7 @@ export default function TopBar({
   return (
     <div className="topbar">
       <h1>MARITIME SA</h1>
-      <span className="aoi">{scene?.aoi ?? "Greater Odesa approaches"}</span>
+      <span className="aoi">{scene?.aoi ?? "Black Sea"}</span>
       {scene && (
         <>
           <span className="stat">

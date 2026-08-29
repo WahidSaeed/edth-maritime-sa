@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Maritime SA — Greater Odesa approaches",
+  title: "Maritime SA — Black Sea",
   description:
     "Watch and forensic console for the maritime_sa pipeline. Classifies and prioritises only; no engagement surface.",
 };

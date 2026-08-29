@@ -63,5 +63,6 @@ export const DARK_BASEMAP: string | StyleSpecification = CARTO_BASEMAP_STYLE
 // Exported for any future CARTO Maps API / SQL API data calls from the client.
 export { CARTO_API_KEY };
 
-// Greater Odesa approaches — used before /scene/geo focus_bbox arrives.
-export const INITIAL_VIEW = { longitude: 30.5, latitude: 46.0, zoom: 7.4 };
+// Black Sea basin — used before /scene/geo focus_bbox arrives, then the map
+// fits to focus_bbox (the corridors + zones, ~28.6E–41E).
+export const INITIAL_VIEW = { longitude: 34.0, latitude: 43.6, zoom: 5.6 };

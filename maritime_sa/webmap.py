@@ -142,6 +142,17 @@ def scene_geo(scene: Any) -> dict[str, Any]:
             )
         )
 
+    occupied = set(scene.occupied_ports)
+    for name, (lat, lon) in scene.ports.items():
+        if name in occupied:
+            continue
+        features.append(
+            _feature(
+                {"type": "Point", "coordinates": [lon, lat]},
+                {"layer": "port", "name": name},
+            )
+        )
+
     for name, (lat, lon) in scene.occupied_ports.items():
         features.append(
             _feature(
@@ -154,9 +165,10 @@ def scene_geo(scene: Any) -> dict[str, Any]:
     bbox = _bbox(features)
     if bbox is not None:
         fc["bbox"] = bbox
-    # The occupied ports sit far to the east (Sevastopol, Mariupol); a map
-    # that opens on the full bbox loses the corridor. focus_bbox is the
-    # working area the client should fit to on load.
+    # focus_bbox is the working area the client fits to on load: the declared
+    # corridors, the geofenced zones and the protected assets. It spans the
+    # basin once the basin lanes are in, and still drops the lone camera
+    # wedges and stray port markers that would otherwise pad the view.
     focus = _bbox(
         [f for f in features if f["properties"]["layer"] in ("corridor", "zone", "protected_asset")]
     )

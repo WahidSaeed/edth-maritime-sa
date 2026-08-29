@@ -1,4 +1,4 @@
-"""End-to-end checks against the seeded Greater Odesa scenario.
+"""End-to-end checks against the seeded Black Sea scenario.
 
 These pin the behaviours the challenge is scored on (build plan Sections 7,
 8, 11): the fast contact leads the queue on time-to-impact, the ambient

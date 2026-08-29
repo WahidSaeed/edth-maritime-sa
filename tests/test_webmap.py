@@ -22,14 +22,17 @@ def test_scene_geo_is_tagged_featurecollection():
     fc = scene_geo(result.scene)
     assert fc["type"] == "FeatureCollection"
     layers = {f["properties"]["layer"] for f in fc["features"]}
-    assert {"corridor", "zone", "protected_asset", "camera", "camera_fov"} <= layers
-    # GeoJSON coordinate order is [lon, lat]; the AOI is ~30E / ~46N
+    assert {"corridor", "zone", "protected_asset", "camera", "camera_fov", "port"} <= layers
+    # ODESA-SW-01 stays the first corridor; GeoJSON order is [lon, lat],
+    # its NE end is ~31E / ~46.6N
     corridor = next(f for f in fc["features"] if f["properties"]["layer"] == "corridor")
+    assert corridor["properties"]["corridor_id"] == "ODESA-SW-01"
     lon, lat = corridor["geometry"]["coordinates"][0]
     assert 29.0 < lon < 32.0 and 45.0 < lat < 47.0
-    # focus_bbox excludes the far-east occupied ports
+    # focus_bbox now spans the basin: the Odesa shelf (~28.6E) out to the
+    # Caucasus/Georgian lanes (~41E)
     fx = fc["properties"]["focus_bbox"]
-    assert fx[2] < 32.0
+    assert 28.0 < fx[0] < 30.0 and fx[2] > 36.0
 
 
 def test_watch_scene_joins_queue_verdict_to_every_contact():

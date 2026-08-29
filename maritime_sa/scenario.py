@@ -1,10 +1,17 @@
-"""A reproducible synthetic Greater Odesa scenario.
+"""A reproducible synthetic Black Sea scenario.
 
 Build plan Section 7 (demo script) and Section 9 (real vs simulated). This
 generator produces the "simulated" half -- the coastal EO/thermal feed, the
 declared transit manifest reconstructed from public arrival data, some
 vessel metadata, and the fast-contact scenario -- wired so the whole
 pipeline runs with no API keys and no network.
+
+The area of interest is the whole basin: the NW shelf off Odesa where the
+scored vignettes play out (fast contact, identity spoof, jamming cluster,
+STS, drifting mine, clean transits), plus the basin-wide context around
+them -- the Constanta/Bosphorus and Caucasus shipping lanes, ~16 ports from
+Izmail to Batumi, coastal EO sites on the Romanian, Turkish and Georgian
+shores, and the historical Black Sea GNSS-interference climatology.
 
 Everything is seeded. ``build_watch_scene`` gives the live picture at
 ``now``; ``historical_incident`` gives a past strike window for forensic
@@ -42,7 +49,9 @@ WINDOW_S = 6 * 3600
 NOW = BASE_T + 5 * 3600
 
 # Corridor centreline: Odesa/Pivdennyi approaches, then SW along the coast
-# toward the Romanian TSS off Sulina. Declared, published geometry.
+# toward the Romanian TSS off Sulina. Declared, published geometry. This is
+# the humanitarian grain corridor and stays corridors[0] -- the fallback the
+# deviation detector uses when a transit names no corridor.
 CORRIDOR_CENTRELINE = (
     LatLon(46.58, 30.98),
     LatLon(46.40, 30.72),
@@ -51,6 +60,56 @@ CORRIDOR_CENTRELINE = (
     LatLon(45.15, 29.78),
 )
 CORRIDOR_HALF_WIDTH_NM = 3.0
+
+# Basin-wide shipping lanes. Not declared corridors in the Ukrainian-Navy
+# sense -- just the standard routes the rest of the basin's traffic runs, so
+# a manifested hull far from its lane still reads as "off route" rather than
+# being scored against the Odesa corridor 150 nm away.
+CONSTANTA_BOSPHORUS_CENTRELINE = (
+    LatLon(44.12, 28.72),
+    LatLon(43.55, 28.95),
+    LatLon(42.60, 29.05),
+    LatLon(41.55, 29.10),
+    LatLon(41.24, 29.13),
+)
+BOSPHORUS_CAUCASUS_CENTRELINE = (
+    LatLon(41.24, 29.13),
+    LatLon(41.90, 31.60),
+    LatLon(42.80, 34.30),
+    LatLon(43.90, 36.60),
+    LatLon(44.62, 37.78),
+)
+GEORGIA_BOSPHORUS_CENTRELINE = (
+    LatLon(41.63, 41.62),
+    LatLon(41.80, 38.50),
+    LatLon(41.75, 34.00),
+    LatLon(41.45, 30.50),
+    LatLon(41.24, 29.13),
+)
+BASIN_HALF_WIDTH_NM = 4.0
+
+# Major basin ports (name -> lat, lon), context for the map and the
+# gap-then-reappear geometry check. The occupied subset is broken out below.
+BASIN_PORTS = {
+    "Izmail": (45.351, 28.836),
+    "Reni": (45.458, 28.283),
+    "Odesa": (46.487, 30.740),
+    "Chornomorsk": (46.300, 30.657),
+    "Pivdennyi": (46.622, 31.020),
+    "Constanta": (44.170, 28.655),
+    "Varna": (43.198, 27.920),
+    "Burgas": (42.492, 27.482),
+    "Bosphorus North": (41.238, 29.130),
+    "Zonguldak": (41.452, 31.792),
+    "Samsun": (41.310, 36.330),
+    "Trabzon": (41.004, 39.740),
+    "Batumi": (41.652, 41.636),
+    "Poti": (42.150, 41.670),
+    "Novorossiysk": (44.720, 37.790),
+    "Sevastopol": (44.615, 33.530),
+    "Berdiansk": (46.755, 36.790),
+    "Mariupol": (47.100, 37.550),
+}
 
 # GNSS interference footprint (Section 4C ambient field). ~14 tracks inside
 # degrade together; one lone hull elsewhere is the adversary.
@@ -216,8 +275,17 @@ class ScenarioBundle:
 
 def _geofences() -> GeofenceSet:
     gf = GeofenceSet()
+    # ODESA-SW-01 stays first: it is the declared humanitarian corridor and
+    # the deviation detector's fallback.
     gf.corridors.append(
         Corridor("ODESA-SW-01", CORRIDOR_CENTRELINE, CORRIDOR_HALF_WIDTH_NM)
+    )
+    gf.corridors.extend(
+        [
+            Corridor("CONSTANTA-BOSPHORUS", CONSTANTA_BOSPHORUS_CENTRELINE, BASIN_HALF_WIDTH_NM),
+            Corridor("BOSPHORUS-CAUCASUS", BOSPHORUS_CAUCASUS_CENTRELINE, BASIN_HALF_WIDTH_NM),
+            Corridor("GEORGIA-BOSPHORUS", GEORGIA_BOSPHORUS_CENTRELINE, BASIN_HALF_WIDTH_NM),
+        ]
     )
     gf.zones.extend(
         [
@@ -259,6 +327,35 @@ def _geofences() -> GeofenceSet:
                 name="Pivdennyi port approach",
                 source="OpenSeaMap",
             ),
+            # --- basin context zones ---
+            Zone(
+                "APPR-CONSTANTA",
+                ZoneKind.PORT_APPROACH,
+                tuple(circle_polygon(LatLon(44.15, 28.72), 6.0)),
+                name="Constanta port approach",
+                source="OpenSeaMap",
+            ),
+            Zone(
+                "ANCH-CONSTANTA",
+                ZoneKind.ANCHORAGE,
+                tuple(circle_polygon(LatLon(44.12, 28.78), 4.0)),
+                name="Constanta designated anchorage",
+                source="Romanian Naval Authority",
+            ),
+            Zone(
+                "APPR-BOSPHORUS-N",
+                ZoneKind.PORT_APPROACH,
+                tuple(circle_polygon(LatLon(41.30, 29.13), 7.0)),
+                name="Bosphorus north traffic-separation approach",
+                source="Turkish Straits VTS",
+            ),
+            Zone(
+                "RESTR-ZMIINYI",
+                ZoneKind.RESTRICTED,
+                tuple(circle_polygon(LatLon(45.253, 30.207), 8.0)),
+                name="Zmiinyi (Snake) Island restricted area",
+                source="Ukrainian Navy notice to mariners",
+            ),
         ]
     )
     return gf
@@ -285,12 +382,69 @@ def _manifest() -> tuple[Manifest, list[DeclaredTransit]]:
         DeclaredTransit("CRV-2606", 341210006, valid_imo(9200060), "MV SEA JASMINE", "St Kitts and Nevis", 95.0, 15.0,
                         "Chornomorsk", "Varna", t - 90 * 60, t + 4 * 3600, "ODESA-SW-01",
                         cargo="general", crew=12, laden=False),
+        # --- basin traffic on the other lanes: routine, manifested, on-route ---
+        DeclaredTransit("BSN-3101", 237704000, valid_imo(9401110), "MV AEGEAN CARRIER", "Greece", 179.0, 30.0,
+                        "Constanta", "Bosphorus N", t - 3 * 3600, t + 4 * 3600, "CONSTANTA-BOSPHORUS",
+                        cargo="grain", crew=20, laden=True),
+        DeclaredTransit("BSN-3102", 209884000, valid_imo(9502220), "MV LIMASSOL PINE", "Cyprus", 190.0, 32.0,
+                        "Bosphorus N", "Constanta", t - 2 * 3600, t + 5 * 3600, "CONSTANTA-BOSPHORUS",
+                        cargo="containers", crew=18, laden=True),
+        DeclaredTransit("BSN-3103", 636092110, valid_imo(9333330), "MV PONTUS TRADER", "Liberia", 199.0, 32.0,
+                        "Bosphorus N", "Novorossiysk", t - 4 * 3600, t + 6 * 3600, "BOSPHORUS-CAUCASUS",
+                        cargo="ballast", crew=21, laden=False),
+        DeclaredTransit("BSN-3104", 372440000, valid_imo(9444440), "MV COLCHIS DAWN", "Panama", 185.0, 30.0,
+                        "Batumi", "Bosphorus N", t - 5 * 3600, t + 3 * 3600, "GEORGIA-BOSPHORUS",
+                        cargo="manganese ore", crew=19, laden=True),
+        DeclaredTransit("BSN-3105", 271045500, valid_imo(9355550), "MV KARADENIZ", "Turkey", 120.0, 20.0,
+                        "Samsun", "Bosphorus N", t - 90 * 60, t + 4 * 3600, "GEORGIA-BOSPHORUS",
+                        cargo="general", crew=13, laden=True),
+        DeclaredTransit("BSN-3106", 240925000, valid_imo(9466660), "MV THRACIAN SEA", "Greece", 176.0, 28.0,
+                        "Varna", "Bosphorus N", t - 2 * 3600, t + 3 * 3600, "CONSTANTA-BOSPHORUS",
+                        cargo="fertiliser", crew=17, laden=True),
     ]
     return Manifest(transits), transits
 
 
+def _in_nw_vignette_pocket(lat: float, lon: float) -> bool:
+    """The tuned NW-shelf pocket that carries the scored interference vignettes
+    (the ~14-hull jamming cluster, the calm cell the lone spoofer sits in).
+    The basin climatology overlay stays out of it so those cases are
+    byte-identical to the single-AOI scenario."""
+
+    return 45.35 <= lat <= 46.95 and 29.9 <= lon <= 31.85
+
+
 def _interference_field() -> InterferenceField:
     field = InterferenceField()
+
+    # --- basin-wide GNSS-interference climatology --------------------
+    # Historical Black Sea pattern (interference.py: "published emitter
+    # locations, Black Sea interference climatology"): a persistent elevated
+    # band over occupied Crimea, the Kerch strait and the eastern basin;
+    # a low background elsewhere. Laid first so the tuned NW cells below win.
+    clat = 40.5
+    while clat <= 47.5 + 1e-9:
+        clon = 27.5
+        while clon <= 42.0 + 1e-9:
+            if not _in_nw_vignette_pocket(clat, clon):
+                eastern = clon >= 33.0
+                obs = (
+                    CellObs(
+                        adsb_frac_low_nic=0.28, adsb_aircraft_count=5,
+                        ais_frac_utc_ge60=0.16, ais_reception_count=10,
+                        behavioural_frac_frozen=0.22, prior_climatology=0.35,
+                    )
+                    if eastern
+                    else CellObs(behavioural_frac_frozen=0.05, prior_climatology=0.12)
+                )
+                step = BASE_T
+                while step <= BASE_T + WINDOW_S + 3600:
+                    field.observe(clat, clon, step, obs)
+                    step += 15 * 60
+            clon += 0.5
+        clat += 0.5
+
+    # --- the tuned NW-shelf footprint: ~14 tracks inside degrade together --
     lat0, lat1 = 45.70, 46.25
     lon0, lon1 = 30.50, 31.20
     lat = lat0
@@ -360,6 +514,37 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
         statics.append(
             AisStaticReport(
                 mmsi=t_.mmsi, t=BASE_T, imo=t_.imo, name=t_.vessel_name,
+                to_bow_m=(t_.declared_loa_m or 100) * 0.6, to_stern_m=(t_.declared_loa_m or 100) * 0.4,
+                to_port_m=(t_.declared_beam_m or 20) / 2, to_starboard_m=(t_.declared_beam_m or 20) / 2,
+                destination=t_.dest_port,
+            )
+        )
+
+    # --- routine basin traffic on the other lanes --------------------
+    # Manifested, on their declared corridor centreline, no gaps: these
+    # populate the basin picture and exercise multi-corridor matching, and
+    # the pipeline should leave every one of them alone.
+    basin_routes = {
+        237704000: (list(CONSTANTA_BOSPHORUS_CENTRELINE), 0.0),
+        240925000: (list(CONSTANTA_BOSPHORUS_CENTRELINE), 1.6),
+        209884000: (list(reversed(CONSTANTA_BOSPHORUS_CENTRELINE)), 0.7),
+        636092110: (list(BOSPHORUS_CAUCASUS_CENTRELINE), 0.0),
+        372440000: (list(GEORGIA_BOSPHORUS_CENTRELINE), 0.4),
+        271045500: (list(GEORGIA_BOSPHORUS_CENTRELINE), 2.3),
+    }
+    basin_transits = {t_.mmsi: t_ for t_ in transits}
+    basin_rng = random.Random(seed + 4242)   # separate stream: keeps the
+    # NW-shelf vignettes below byte-identical to the single-AOI scenario
+    for mmsi, (route, start_h) in basin_routes.items():
+        t_ = basin_transits[mmsi]
+        speed = basin_rng.uniform(11.0, 13.0)
+        positions += _route_fixes(
+            mmsi, route, speed, BASE_T + start_h * 3600,
+            seed=seed + mmsi % 991, end_t=NOW,
+        )
+        statics.append(
+            AisStaticReport(
+                mmsi=mmsi, t=BASE_T, imo=t_.imo, name=t_.vessel_name,
                 to_bow_m=(t_.declared_loa_m or 100) * 0.6, to_stern_m=(t_.declared_loa_m or 100) * 0.4,
                 to_port_m=(t_.declared_beam_m or 20) / 2, to_starboard_m=(t_.declared_beam_m or 20) / 2,
                 destination=t_.dest_port,
@@ -462,6 +647,20 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
         camera_id="CAM-ODESA-S", pos=LatLon(46.470, 30.760), height_m=55.0,
         bearing_deg=180.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080,
     )
+    # coastal EO sites elsewhere on the basin -- part of the picture, no
+    # detections wired to them in the seeded scene.
+    basin_cameras = [
+        Camera(camera_id="CAM-ZMIINYI-E", pos=LatLon(45.253, 30.210), height_m=28.0,
+               bearing_deg=110.0, hfov_deg=50.0, image_width_px=1920, image_height_px=1080,
+               is_thermal=True),
+        Camera(camera_id="CAM-CONSTANTA-E", pos=LatLon(44.170, 28.660), height_m=38.0,
+               bearing_deg=90.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080),
+        Camera(camera_id="CAM-BOSPHORUS-N", pos=LatLon(41.245, 29.130), height_m=60.0,
+               bearing_deg=15.0, hfov_deg=40.0, image_width_px=1920, image_height_px=1080,
+               is_thermal=True),
+        Camera(camera_id="CAM-BATUMI-W", pos=LatLon(41.652, 41.640), height_m=45.0,
+               bearing_deg=250.0, hfov_deg=45.0, image_width_px=1920, image_height_px=1080),
+    ]
 
     # --- the fast, low-freeboard night contact (Priority 1) -------
     anchored = ProtectedAsset(
@@ -553,17 +752,19 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
         )
     )
 
+    all_cameras = [cam_pivdennyi, cam_odesa, *basin_cameras]
     scene = Scene(
         now=NOW,
-        aoi_name="Greater Odesa approaches",
+        aoi_name="Black Sea",
         tracks=tracks,
         contacts=contacts,
         manifest=manifest,
         geofences=gf,
         interference=field,
         environment=env,
-        cameras={cam_pivdennyi.camera_id: cam_pivdennyi, cam_odesa.camera_id: cam_odesa},
+        cameras={cam.camera_id: cam for cam in all_cameras},
         protected_assets=[anchored],
+        ports=BASIN_PORTS,
         occupied_ports=OCCUPIED_PORTS,
     )
 
