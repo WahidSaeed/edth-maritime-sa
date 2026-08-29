@@ -22,9 +22,6 @@ class ScenarioData:
     eo_detections: tuple[EoDetection, ...]
     ais_context: AisContext | None
     calibration: CameraCalibration
-    rules: dict[str, Any]
-    replay_output: dict[str, Any]
-    root: Path
 
 
 def _fail(code: str) -> None:
@@ -95,8 +92,7 @@ def load_scenario(fixtures_root: Path, scenario_id: str) -> ScenarioData:
     calibration_path = _check_ref(root, manifest.camera_calibration.relative_path, manifest.camera_calibration.sha256)
     rules_path = _check_ref(root, manifest.rules.relative_path, manifest.rules.sha256)
     model_path = _check_ref(root, manifest.optical_model.relative_path, manifest.optical_model.artifact_sha256)
-    replay_output = _read_json(model_path)
-    if not isinstance(replay_output, dict):
+    if not isinstance(_read_json(model_path), dict):
         _fail("SCHEMA_INVALID")
     if manifest.ais_context is not None:
         ais_path = _check_ref(root, manifest.ais_context.relative_path, manifest.ais_context.sha256)
@@ -111,8 +107,7 @@ def load_scenario(fixtures_root: Path, scenario_id: str) -> ScenarioData:
         rf_events = tuple(RfEvent.model_validate(item) for item in _read_json(rf_path))
         eo_detections = tuple(EoDetection.model_validate(item) for item in _read_json(eo_path))
         calibration = CameraCalibration.model_validate(_read_json(calibration_path))
-        rules = _read_json(rules_path)
-        if not isinstance(rules, dict):
+        if not isinstance(_read_json(rules_path), dict):
             _fail("SCHEMA_INVALID")
     except FixtureError:
         raise
@@ -120,6 +115,4 @@ def load_scenario(fixtures_root: Path, scenario_id: str) -> ScenarioData:
         raise FixtureError("SCHEMA_INVALID") from exc
     if not rf_events or not eo_detections:
         _fail("SCHEMA_INVALID")
-    if _sha256(model_path) != manifest.optical_model.artifact_sha256:
-        _fail("HASH_MISMATCH")
-    return ScenarioData(manifest, rf_events, eo_detections, ais_context, calibration, rules, replay_output, root)
+    return ScenarioData(manifest, rf_events, eo_detections, ais_context, calibration)

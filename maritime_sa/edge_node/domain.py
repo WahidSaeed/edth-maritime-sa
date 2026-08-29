@@ -48,20 +48,7 @@ class ScenarioManifest(EdgeModel):
     ais_context: FileRef | None = None
     rules: FileRef
     optical_model: ModelRef
-    reasoner_mode: Literal["LOCAL_OLLAMA", "TEMPLATE_ONLY"] = "TEMPLATE_ONLY"
-    reasoner_model_id: str | None = Field(default=None, max_length=120)
-    reasoner_model_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     prompt_version: str = Field(default="edge-explainer-v1", min_length=1, max_length=40)
-
-    @model_validator(mode="after")
-    def reasoner_identity(self) -> "ScenarioManifest":
-        has_id = self.reasoner_model_id is not None
-        has_digest = self.reasoner_model_digest is not None
-        if self.reasoner_mode == "LOCAL_OLLAMA" and (not has_id or not has_digest):
-            raise ValueError("LOCAL_OLLAMA requires reasoner_model_id and reasoner_model_digest")
-        if self.reasoner_mode == "TEMPLATE_ONLY" and (has_id or has_digest):
-            raise ValueError("TEMPLATE_ONLY requires null reasoner identity")
-        return self
 
 
 class RfEvent(EdgeModel):
@@ -158,9 +145,7 @@ class FusionAssessment(EdgeModel):
 
 class ExplanationDraft(EdgeModel):
     explanation_id: str = Field(pattern=r"^[a-z][a-z0-9-]{2,63}$")
-    mode: Literal["LOCAL_OLLAMA", "TEMPLATE_ONLY"]
-    model_id: str | None = Field(default=None, max_length=120)
-    model_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    mode: Literal["TEMPLATE_ONLY"]
     prompt_version: str = Field(min_length=1, max_length=40)
     summary: str = Field(min_length=1, max_length=800)
     limitations: tuple[str, ...] = ()

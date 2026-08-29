@@ -56,11 +56,6 @@ def _error(exc: ValueError) -> HTTPException:
     return HTTPException(status_code=422, detail={"code": "INVALID_REQUEST"})
 
 
-def _public_error(exc: HTTPException) -> HTTPException:
-    detail = exc.detail if isinstance(exc.detail, dict) else {"code": "REQUEST_FAILED"}
-    return HTTPException(status_code=exc.status_code, detail=detail)
-
-
 def _payload(snapshot: RunSnapshot) -> dict:
     return snapshot.model_dump(mode="json")
 
@@ -83,7 +78,7 @@ def get_run(run_id: str) -> dict:
     try:
         return _payload(_service().get_run(run_id))
     except ValueError as exc:
-        raise _public_error(_error(exc)) from exc
+        raise _error(exc) from exc
 
 
 @router.post("/runs/{run_id}/waterline")
@@ -93,7 +88,7 @@ def submit_waterline(run_id: str, request: WaterlineRequest) -> dict:
     except FixtureError as exc:
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
     except ValueError as exc:
-        raise _public_error(_error(exc)) from exc
+        raise _error(exc) from exc
 
 
 @router.post("/runs/{run_id}/decision")
@@ -103,7 +98,7 @@ def record_decision(run_id: str, request: DecisionRequest) -> dict:
     except FixtureError as exc:
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
     except ValueError as exc:
-        raise _public_error(_error(exc)) from exc
+        raise _error(exc) from exc
 
 
 @router.get("/runs/{run_id}/alert")
@@ -111,7 +106,7 @@ def get_alert(run_id: str) -> dict:
     try:
         snapshot = _service().get_run(run_id)
     except ValueError as exc:
-        raise _public_error(_error(exc)) from exc
+        raise _error(exc) from exc
     if snapshot.alert is None:
         raise HTTPException(status_code=404, detail={"code": "ALERT_NOT_FOUND"})
     return snapshot.alert.model_dump(mode="json")
@@ -135,4 +130,4 @@ def verify_evidence(run_id: str) -> dict:
     except FixtureError as exc:
         raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
     except ValueError as exc:
-        raise _public_error(_error(exc)) from exc
+        raise _error(exc) from exc

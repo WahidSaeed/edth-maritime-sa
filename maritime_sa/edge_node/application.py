@@ -28,7 +28,7 @@ from .domain import (
     ScenarioManifest,
     VerificationResult,
 )
-from .fixtures import ScenarioData, load_scenario
+from .fixtures import load_scenario
 from .fusion import fuse_assessment
 from .geometry import solve_geometry
 from .reasoning import build_explanation

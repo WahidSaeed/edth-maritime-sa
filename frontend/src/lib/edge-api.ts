@@ -5,7 +5,6 @@ export type Scenario = {
   scenario_id: string;
   display_name: string;
   scenario_kind: string;
-  reasoner_mode: string;
   optical_model: { runtime: string; model_id: string };
 };
 
@@ -72,7 +71,6 @@ export const edgeApi = {
   scenarios: () => request<{ scenarios: Scenario[] }>("/scenarios"),
   createRun: (scenario_id: string) =>
     request<Run>("/runs", { method: "POST", body: JSON.stringify({ scenario_id }) }),
-  getRun: (runId: string) => request<Run>(`/runs/${encodeURIComponent(runId)}`),
   submitWaterline: (runId: string, confirmation: Confirmation, waterline_pixel: [number, number] | null) =>
     request<Run>(`/runs/${encodeURIComponent(runId)}/waterline`, {
       method: "POST",

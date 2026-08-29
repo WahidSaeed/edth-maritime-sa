@@ -25,8 +25,6 @@ def build_explanation(
     ]
     if observation is None or observation.range_status == "RANGE_UNAVAILABLE":
         limitations.append("Range is unavailable because the confirmed waterline is too close to the horizon.")
-    if manifest.reasoner_mode == "LOCAL_OLLAMA":
-        limitations.append("The declared local reasoner was unavailable, so the template fallback was used.")
     return ExplanationDraft(
         explanation_id=f"explanation-{assessment.run_id}",
         mode="TEMPLATE_ONLY",

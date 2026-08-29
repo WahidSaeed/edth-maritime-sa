@@ -41,8 +41,5 @@
     "runtime_version": "fixture-replay-v1",
     "preprocessing_version": "none-replay-v1"
   },
-  "reasoner_mode": "TEMPLATE_ONLY",
-  "reasoner_model_id": null,
-  "reasoner_model_digest": null,
   "prompt_version": "edge-explainer-v1"
 }
