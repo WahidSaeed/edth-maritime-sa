@@ -11,6 +11,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .ais import AisFeed, AisPositionReport
+from .app6 import amplifiers as app6_amplifiers
+from .app6 import designator as app6_designator
+from .app6 import sidc as app6_sidc
 from .detectors import ActionClass, Indicator, run_all
 from .eo import Camera, EoTrack
 from .forensic import ForensicPackage, Incident, Sentinel1Pass, build_forensic_package
@@ -294,6 +297,39 @@ def evidence_card(result: WatchResult, contact_id: str) -> str:
                 f"last fix: {contact.last_pos.lat:.4f},{contact.last_pos.lon:.4f}  "
                 f"SOG {contact.last_sog_kn or 0:.1f} kn  COG {contact.last_cog_deg or 0:.0f}deg"
             )
+        # Basic ship information off AIS -- identity evidence, exactly as
+        # trustworthy as the rest of the static report (an impostor picks its
+        # own values). It says what the hull *claims* to be, not what to
+        # believe; the ledger below is where the claims get tested.
+        static = contact.track.static if contact.track is not None else None
+        ident: list[str] = []
+        if contact.mmsi is not None:
+            ident.append(f"MMSI {contact.mmsi}")
+        if contact.imo is not None:
+            ident.append(f"IMO {contact.imo}")
+        if static is not None and static.callsign:
+            ident.append(f"callsign {static.callsign}")
+        if ident:
+            lines.append("AIS identity: " + "  ".join(ident))
+        lines.append(f"claimed class: {contact.vessel_class.value}")
+        queued = qitem is not None and qitem in result.prioritisation.queue
+        lines.append(f"APP-6D: {app6_designator(contact, queued)}")
+        lines.append(f"        SIDC {app6_sidc(contact, queued)}")
+        for a in app6_amplifiers(contact, queued):
+            lines.append(f"        {a['field']:>2}  {a['name']}: {a['value']}")
+        if contact.loa_m is not None:
+            beam = static.beam_m if static is not None else None
+            dims = f"LOA {contact.loa_m:.0f} m ({contact.loa_source})"
+            if beam is not None:
+                dims += f"  beam {beam:.0f} m"
+            lines.append("dimensions: " + dims)
+        voyage: list[str] = []
+        if static is not None and static.destination:
+            voyage.append(f"destination {static.destination}")
+        if static is not None and static.draught_m is not None:
+            voyage.append(f"draught {static.draught_m:.1f} m")
+        if voyage:
+            lines.append("declared voyage: " + "  ".join(voyage))
         for note in contact.notes:
             lines.append(f"  note: {note}")
     lines.append("-" * 64)

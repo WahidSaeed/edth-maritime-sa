@@ -22,7 +22,11 @@ dependencies = [
 # needs none of these: httpx for the REST sources, websockets for the
 # aisstream.io live feed, h3 to decode gpsjam's daily tile ids.
 live = ["httpx>=0.27", "websockets>=12", "h3>=4"]
-dev = ["pytest>=8", "httpx>=0.27", "websockets>=12", "h3>=4"]
+dev = [
+    "pytest>=8", "httpx>=0.27", "websockets>=12", "h3>=4",
+    # tests/test_geography.py only; importorskip keeps it optional.
+    "global-land-mask>=1.0",
+]
 
 [project.scripts]
 maritime-sa = "maritime_sa.cli:main"

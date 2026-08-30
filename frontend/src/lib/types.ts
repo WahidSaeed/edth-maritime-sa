@@ -140,7 +140,19 @@ export interface EvidenceResponse {
     hazard_only: boolean;
     terms: LedgerTerm[];
   }[];
+  app6: App6Symbol;
   card_text: string;
+}
+
+export interface App6Symbol {
+  sidc: string;
+  designator: string;
+  standard_identity: string;
+  symbol_set: string;
+  entity_code: string;
+  entity_label: string;
+  amplifiers: { field: string; name: string; value: string }[];
+  svg: string;
 }
 
 export interface InterferenceSample {

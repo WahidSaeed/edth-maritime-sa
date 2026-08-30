@@ -14,10 +14,11 @@ import Legend from "@/components/Legend";
 import InterferenceProbe from "@/components/InterferenceProbe";
 import TimeScrubber from "@/components/TimeScrubber";
 import EventCallout from "@/components/EventCallout";
+import ModeRail, { type Mode } from "@/components/ModeRail";
+import LoginGate from "@/components/LoginGate";
 
 const MapView = dynamic(() => import("@/components/MapView"), { ssr: false });
 
-type Mode = "watch" | "forensic";
 
 export default function Page() {
   // `windowAt` is which window is loaded from the server; `playhead` is where
@@ -47,6 +48,19 @@ export default function Page() {
   const { scene, geo, interference, tracks, coverage, error, loading, refresh } =
     useWatchScene(windowAt);
   const [mode, setMode] = useState<Mode>("watch");
+  const [symbology, setSymbology] = useState<"hull" | "app6">("hull");
+  // The panel collapses to hand its width to the chart. The rail stays, so the
+  // way back is always visible.
+  const [panelOpen, setPanelOpen] = useState(true);
+
+  /** Rail click: switch mode, or collapse if it is the mode already shown. */
+  const onMode = useCallback((m: Mode) => {
+    setMode((cur) => {
+      if (cur === m) setPanelOpen((o) => !o);
+      else setPanelOpen(true);
+      return m;
+    });
+  }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [probe, setProbe] = useState<{
     lat: number;
@@ -54,6 +68,7 @@ export default function Page() {
     sample: InterferenceSample;
   } | null>(null);
 
+  // Toggle: clicking the same hull on the map or in the queue closes its drawer.
   const onSelect = useCallback((id: string) => {
     setSelectedId((cur) => (cur === id ? null : id));
   }, []);
@@ -69,6 +84,29 @@ export default function Page() {
     [tracks, playhead],
   );
   const trackFC = useMemo(() => sliceOne(sliced, selectedId), [sliced, selectedId]);
+
+  /**
+   * Open a hull's ledger outright -- used by the day callout, whose button says
+   * "Open", not "toggle".
+   *
+   * Two things made that button unreliable when it shared `onSelect`:
+   * the toggle closed the drawer whenever the headline hull was already
+   * selected, and the deselect effect below dropped the selection on the next
+   * render whenever that hull had no fix at the current playhead. The callout's
+   * headline comes from the day's *scored scene*, while `sliced.heads` is only
+   * what is on the map at this *instant*, so the two disagree routinely.
+   *
+   * Clearing the playhead resolves the second case the honest way: it shows the
+   * whole day, where the hull does exist, rather than leaving a drawer open over
+   * a map the ship is missing from.
+   */
+  const onOpen = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      setPlayhead((p) => (p !== null && !sliced.heads.has(id) ? null : p));
+    },
+    [sliced],
+  );
 
   /** Which demo day the console is looking at. */
   const currentDay = useMemo<DemoDay | null>(() => {
@@ -145,7 +183,7 @@ export default function Page() {
     return () => cancelAnimationFrame(raf);
   }, [playing, speed, schedule, loading]);
 
-  /** Jump to the next or previous day carrying a scenario. */
+  /** Jump to the next or previous day carrying an anomaly. */
   const onStepEvent = useCallback(
     (dir: 1 | -1) => {
       if (!schedule) return;
@@ -172,9 +210,9 @@ export default function Page() {
   }, [selectedId, playhead, sliced]);
 
   return (
-    <>
+    <LoginGate>
       <TopBar scene={scene} onRefresh={refresh} playhead={playhead} />
-      <div className="workspace">
+      <div className={`workspace${panelOpen ? "" : " collapsed"}`}>
         <div className="map-wrap">
           {error && <div className="err">Backend error: {error}</div>}
           {loading && !scene && <div className="loading">Loading scene…</div>}
@@ -186,14 +224,33 @@ export default function Page() {
               selectedId={selectedId}
               highlightId={highlightId}
               trackFC={trackFC}
+              symbology={symbology}
               heads={sliced.heads}
               onSelect={onSelect}
               onProbe={setProbe}
             />
           )}
+          <div className="sym-toggle" role="group" aria-label="Contact symbology">
+            <button
+              className={symbology === "hull" ? "active" : ""}
+              aria-pressed={symbology === "hull"}
+              onClick={() => setSymbology("hull")}
+              title="Hull silhouettes: shape = class, size = length, colour = verdict"
+            >
+              Hull
+            </button>
+            <button
+              className={symbology === "app6" ? "active" : ""}
+              aria-pressed={symbology === "app6"}
+              onClick={() => setSymbology("app6")}
+              title="APP-6D affiliation frames: shape and colour = assessed standard identity"
+            >
+              APP-6D
+            </button>
+          </div>
           <Legend />
           <InterferenceProbe probe={probe} />
-          <EventCallout day={currentDay} scene={scene} onSelect={onSelect} />
+          <EventCallout day={currentDay} scene={scene} onOpen={onOpen} />
         </div>
 
         {mode === "watch" && selectedId && (
@@ -204,19 +261,16 @@ export default function Page() {
           />
         )}
 
-        <div className="sidebar">
-          <div className="modeswitch">
+        <div className="sidebar" aria-hidden={!panelOpen}>
+          <div className="panel-head">
+            <span className="panel-title">{mode === "watch" ? "Watch" : "Forensic"}</span>
             <button
-              className={mode === "watch" ? "active" : ""}
-              onClick={() => setMode("watch")}
+              className="panel-collapse"
+              onClick={() => setPanelOpen(false)}
+              aria-label="Collapse the panel"
+              title="Collapse the panel"
             >
-              Watch
-            </button>
-            <button
-              className={mode === "forensic" ? "active" : ""}
-              onClick={() => setMode("forensic")}
-            >
-              Forensic
+              «
             </button>
           </div>
           {mode === "watch" ? (
@@ -231,6 +285,8 @@ export default function Page() {
             <ForensicPanel />
           )}
         </div>
+
+        <ModeRail mode={mode} open={panelOpen} onSelect={onMode} />
       </div>
 
       <TimeScrubber
@@ -247,6 +303,6 @@ export default function Page() {
         onSpeed={setSpeed}
         onStepEvent={onStepEvent}
       />
-    </>
+    </LoginGate>
   );
 }

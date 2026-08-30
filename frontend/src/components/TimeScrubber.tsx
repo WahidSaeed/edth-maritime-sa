@@ -230,7 +230,7 @@ export default function TimeScrubber({
             <button
               className="transport-btn"
               onClick={() => onStepEvent?.(-1)}
-              title="Previous day carrying a scenario"
+              title="Previous day with an anomaly"
             >
               ⏮
             </button>
@@ -244,7 +244,7 @@ export default function TimeScrubber({
             <button
               className="transport-btn"
               onClick={() => onStepEvent?.(1)}
-              title="Next day carrying a scenario"
+              title="Next day with an anomaly"
             >
               ⏭
             </button>
@@ -311,7 +311,7 @@ export default function TimeScrubber({
               />
             );
           })}
-          {/* the fourteen days carrying a planted scenario. Ticks, not blocks:
+          {/* the fourteen days carrying an anomaly. Ticks, not blocks:
               the day is already drawn as a span, and this says which of them
               is worth stopping on. Colour separates the cases meant to raise
               an alert from the ones meant to raise nothing. */}

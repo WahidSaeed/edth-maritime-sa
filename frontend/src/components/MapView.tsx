@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
@@ -19,6 +19,11 @@ import type { InterferenceSample, SceneGeo, WatchScene } from "@/lib/types";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
+/** Zoom to frame a hull on selection. Only ever zooms in -- see the framing
+ *  effect. Close enough to read the corridor around a contact, wide enough that
+ *  a 20 kn hull does not outrun the frame between playback ticks. */
+const FOLLOW_ZOOM = 11.5;
+
 interface Props {
   geo: SceneGeo;
   interference: FeatureCollection;
@@ -27,6 +32,8 @@ interface Props {
   /** The contact the loaded day's scenario is about, ringed on the map. */
   highlightId?: string | null;
   trackFC: FeatureCollection | null;
+  /** Contact symbology: house hull silhouettes, or APP-6D affiliation frames. */
+  symbology: "hull" | "app6";
   /** Playhead positions per contact; empty when live. */
   heads: Map<string, Head>;
   onSelect: (id: string) => void;
@@ -40,6 +47,7 @@ export default function MapView({
   selectedId,
   highlightId = null,
   trackFC,
+  symbology,
   heads,
   onSelect,
   onProbe,
@@ -52,6 +60,17 @@ export default function MapView({
   cbRef.current = { onSelect, onProbe };
   const headsRef = useRef(heads);
   headsRef.current = heads;
+  /**
+   * Follow mode: keep the selected hull centred as it moves.
+   *
+   * Armed by selecting a contact, released the moment the operator touches the
+   * map. Without that release the camera would fight every pan -- which is why
+   * this used to centre once and then let the hull drift out of frame.
+   */
+  const followRef = useRef(false);
+  /** True while a programmatic framing ease is in flight, so the per-frame
+   *  follow does not cancel the zoom half way through. */
+  const framingRef = useRef(false);
 
   // --- init ---
   useEffect(() => {
@@ -69,8 +88,22 @@ export default function MapView({
       attributionControl: { compact: true },
     });
     mapRef.current = map;
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+    // No NavigationControl: it renders top-left, which is where the day
+    // callout sits, and the callout is the more important of the two. Scroll,
+    // pinch and double-click zoom all still work.
     map.addControl(new maplibregl.ScaleControl({ unit: "nautical" as any }));
+
+    // Any real gesture hands the camera back to the operator. MapLibre fires
+    // these for programmatic moves too, so the user-initiated ones are told
+    // apart by carrying an originalEvent.
+    for (const ev of ["dragstart", "zoomstart", "rotatestart", "pitchstart"] as const) {
+      map.on(ev, (e: { originalEvent?: unknown }) => {
+        if (e?.originalEvent) followRef.current = false;
+      });
+    }
+    map.on("moveend", () => {
+      framingRef.current = false;
+    });
 
     map.on("load", () => {
       addAppLayers(map, geo, interference);
@@ -92,7 +125,18 @@ export default function MapView({
       }
       loadedRef.current = true;
 
-      const pickLayers = ["contact-ship"];
+      map.setLayoutProperty(
+        "contact-ship",
+        "visibility",
+        symbology === "hull" ? "visible" : "none",
+      );
+      map.setLayoutProperty(
+        "contact-app6",
+        "visibility",
+        symbology === "app6" ? "visible" : "none",
+      );
+
+      const pickLayers = ["contact-ship", "contact-app6"];
       map.on("click", (e) => {
         const hits = map.queryRenderedFeatures(e.point, { layers: pickLayers });
         if (hits.length) {
@@ -155,6 +199,14 @@ export default function MapView({
     (map.getSource("track") as GeoJSONSource)?.setData(trackFC ?? EMPTY);
   }, [trackFC]);
 
+  // Contact symbology toggle: hull silhouettes <-> APP-6D affiliation frames.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    map.setLayoutProperty("contact-ship", "visibility", symbology === "hull" ? "visible" : "none");
+    map.setLayoutProperty("contact-app6", "visibility", symbology === "app6" ? "visible" : "none");
+  }, [symbology]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
@@ -163,24 +215,60 @@ export default function MapView({
     map.setFilter("contact-highlight-outer", f);
   }, [highlightId]);
 
+  /**
+   * Where the camera should sit for a hull: its playhead position when the
+   * scrubber has one, else its last reported fix. Reads `heads` through the ref
+   * so following stays current without re-running the framing effect.
+   */
+  const centreOf = useCallback(
+    (id: string): [number, number] | null => {
+      const head = headsRef.current.get(id);
+      if (head) return [head.lon, head.lat];
+      const c = scene.contacts.find((x) => x.contact_id === id);
+      return c?.last_pos ? [c.last_pos[1], c.last_pos[0]] : null;
+    },
+    [scene],
+  );
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
     map.setFilter("contact-selected", ["==", ["get", "contact_id"], selectedId ?? "__none__"]);
-    if (selectedId) {
-      const head = heads.get(selectedId);
-      const c = scene.contacts.find((x) => x.contact_id === selectedId);
-      const centre: [number, number] | null = head
-        ? [head.lon, head.lat]
-        : c?.last_pos
-          ? [c.last_pos[1], c.last_pos[0]]
-          : null;
-      if (centre) map.easeTo({ center: centre, duration: 500 });
+    if (!selectedId) {
+      followRef.current = false;
+      return;
     }
-    // `heads` intentionally omitted: recentring on every scrub step would
-    // fight the operator's pan.
+    const centre = centreOf(selectedId);
+    if (!centre) return;
+    // Frame the hull and start following it. Zoom in only -- an operator who
+    // has already zoomed closer than FOLLOW_ZOOM should not be pulled back out.
+    followRef.current = true;
+    framingRef.current = true;
+    map.easeTo({
+      center: centre,
+      zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
+      duration: 600,
+    });
+    // `heads` intentionally omitted: this effect frames on *selection*. Keeping
+    // the hull centred as it moves is the follow effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, scene]);
+
+  /**
+   * Keep the selected hull centred while it moves.
+   *
+   * `heads` changes every animation frame during playback, so this jumps rather
+   * than eases -- the positions are already tweened upstream, and easing on top
+   * of that would lag the hull behind its own marker.
+   */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    if (!followRef.current || !selectedId || framingRef.current) return;
+    const centre = centreOf(selectedId);
+    if (centre) map.jumpTo({ center: centre });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heads, selectedId]);
 
   return <div ref={containerRef} className="maplibregl-map" />;
 }

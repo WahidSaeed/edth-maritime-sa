@@ -7,22 +7,31 @@ import type { DemoDay, WatchScene } from "@/lib/types";
  * What the demo month planted on the day now loaded, beside what the pipeline
  * actually made of it.
  *
- * The two halves are deliberately separate. The left is the *plan* -- a
- * scripted scenario and the action it was built to elicit -- and comes from
- * `GET /demo/schedule`. The right is the *verdict*, read out of the scene the
- * pipeline scored for this day. They are shown side by side rather than merged
+ * The two halves are deliberately separate. The left is the *plan* -- the
+ * anomaly scripted for this day and the action it was built to elicit -- and
+ * comes from `GET /demo/schedule`. The right is the *verdict*, read out of the
+ * scene the pipeline scored for this day.
+ *
+ * "Anomaly", not "suspicious": the chip names a departure from the expected
+ * picture, which is an observation, while suspicion is a conclusion and belongs
+ * to the verdict half. It also keeps the benign chip coherent -- an exculpatory
+ * case is a real anomaly that turns out to have an innocent cause, and calling
+ * the alerting case "suspicious" would make the two overlap rather than
+ * partition. They are shown side by side rather than merged
  * because a headline asserted by the script and never produced by the ledger
  * would be the one thing this system exists not to do; if they ever disagree,
  * the operator should see the disagreement.
  *
- * On the sixteen quiet days it says so. A watch console that only ever speaks
+ * On the sixteen nominal days it says so. A watch console that only ever speaks
  * when something is wrong teaches nothing about its own false-alarm rate.
  */
 
 interface Props {
   day: DemoDay | null;
   scene: WatchScene | null;
-  onSelect: (contactId: string) => void;
+  /** Opens the hull's ledger outright -- never a toggle, or the button
+   *  would close the drawer it claims to open. */
+  onOpen: (contactId: string) => void;
 }
 
 const ACTION_LABEL: Record<string, string> = {
@@ -40,7 +49,7 @@ const ACTION_LABEL: Record<string, string> = {
 
 const label = (a: string) => ACTION_LABEL[a] ?? a.replace(/_/g, " ");
 
-export default function EventCallout({ day, scene, onSelect }: Props) {
+export default function EventCallout({ day, scene, onOpen }: Props) {
   const headline = useMemo(() => {
     if (!scene) return null;
     const top = scene.queue[0] ?? null;
@@ -62,11 +71,11 @@ export default function EventCallout({ day, scene, onSelect }: Props) {
       <div className="callout quiet">
         <div className="callout-head">
           <span className="callout-date">{day.date}</span>
-          <span className="callout-chip quiet">QUIET DAY</span>
+          <span className="callout-chip quiet">NOMINAL</span>
         </div>
         <p className="callout-blurb">
-          Nothing was planted here and nothing fired. Sixteen of the thirty days are
-          like this — they are what the alert rate is measured against.
+          No anomaly here, and nothing fired. Sixteen of the thirty days are
+          nominal — they are what the alert rate is measured against.
         </p>
       </div>
     );
@@ -77,7 +86,7 @@ export default function EventCallout({ day, scene, onSelect }: Props) {
       <div className="callout-head">
         <span className="callout-date">{day.date}</span>
         <span className={`callout-chip${day.exculpatory ? " quiet" : ""}`}>
-          {day.exculpatory ? "EXCULPATORY CASE" : "SCENARIO"}
+          {day.exculpatory ? "ANOMALY — BENIGN" : "ANOMALY DETECTED"}
         </span>
       </div>
       <div className="callout-title">{day.title}</div>
@@ -109,7 +118,7 @@ export default function EventCallout({ day, scene, onSelect }: Props) {
       )}
 
       {headline && (
-        <button className="callout-btn" onClick={() => onSelect(headline.item.contact_id)}>
+        <button className="callout-btn" onClick={() => onOpen(headline.item.contact_id)}>
           Open the evidence ledger →
         </button>
       )}

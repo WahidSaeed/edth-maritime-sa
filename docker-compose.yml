@@ -25,6 +25,10 @@ services:
       MARITIME_CACHE_DIR: "/data/cache"
       AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
       GFW_API_TOKEN: "${GFW_API_TOKEN:-}"
+      # Writes the operator card's brief from the computed ledger.
+      # Unset is fine: the card falls back to a deterministic template.
+      FEATHERLESS_API_KEY: "${FEATHERLESS_API_KEY:-}"
+      FEATHERLESS_MODEL: "${FEATHERLESS_MODEL:-}"
     volumes:
       # ./data/cache is checked in, and mounted READ-ONLY on purpose. A bind
       # mount keeps its host ownership and the image runs as uid 10001, so a

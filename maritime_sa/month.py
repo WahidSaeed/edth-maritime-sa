@@ -275,10 +275,10 @@ def _circuit(waypoints, speed_kn: float, span_s: float) -> list[LatLon]:
 # geometry in scenario.py rather than invented: Odesa approaches -> Sulina ->
 # Constanta -> Bosphorus is a real 330 nm run.
 _ODESA_TO_BOSPHORUS = [
-    LatLon(46.60, 31.05), LatLon(46.42, 30.74), LatLon(46.05, 30.36),
-    LatLon(45.55, 30.00), LatLon(45.15, 29.78), LatLon(44.60, 29.20),
-    LatLon(44.12, 28.72), LatLon(43.55, 28.95), LatLon(42.60, 29.05),
-    LatLon(41.55, 29.10), LatLon(41.24, 29.13),
+    LatLon(46.52, 31.00), LatLon(46.30, 30.85), LatLon(46.00, 30.60),
+    LatLon(45.55, 30.05), LatLon(45.20, 29.95), LatLon(44.90, 29.90),
+    LatLon(44.60, 29.30), LatLon(44.12, 28.72), LatLon(43.55, 28.95),
+    LatLon(42.60, 29.05), LatLon(41.55, 29.10), LatLon(41.29, 29.14),
 ]
 _BOSPHORUS_TO_ODESA = list(reversed(_ODESA_TO_BOSPHORUS))
 
@@ -327,12 +327,12 @@ def _static(mmsi: int, t: float, name: str, ship_type: int, loa: float, beam: fl
 
 # Corridor hulls, keyed by the MMSI on their declared transit.
 _CORRIDOR_ROUTES = {
-    636020115: [LatLon(46.60, 31.05), LatLon(46.42, 30.74), LatLon(46.05, 30.36), LatLon(45.55, 30.00), LatLon(45.15, 29.78)],
-    215881000: [LatLon(46.33, 30.70), LatLon(46.05, 30.35), LatLon(45.60, 30.02), LatLon(45.20, 29.80)],
-    271000445: [LatLon(45.15, 29.78), LatLon(45.55, 30.00), LatLon(46.05, 30.36), LatLon(46.42, 30.74), LatLon(46.60, 31.05)],
-    636020117: [LatLon(46.56, 30.97), LatLon(46.30, 30.62), LatLon(45.95, 30.30), LatLon(45.55, 30.05)],
-    248001222: [LatLon(45.18, 29.78), LatLon(45.60, 30.02), LatLon(46.00, 30.32), LatLon(46.52, 30.92)],
-    341210006: [LatLon(46.44, 30.80), LatLon(46.20, 30.52), LatLon(45.85, 30.22), LatLon(45.45, 29.95)],
+    636020115: [LatLon(46.4979, 31.0686), LatLon(46.3306, 30.8639), LatLon(45.9671, 30.5703), LatLon(45.5783, 30.0846), LatLon(45.2000, 29.9500)],
+    215881000: [LatLon(46.2420, 30.8519), LatLon(45.9678, 30.5607), LatLon(45.6201, 30.1180), LatLon(45.2476, 29.9565)],
+    271000445: [LatLon(45.2000, 29.9500), LatLon(45.5783, 30.0846), LatLon(45.9671, 30.5703), LatLon(46.3306, 30.8639), LatLon(46.4979, 31.0686)],
+    636020117: [LatLon(46.5002, 31.0013), LatLon(46.2102, 30.7805), LatLon(45.8861, 30.4844), LatLon(45.5687, 30.1318)],
+    248001222: [LatLon(45.2274, 29.9421), LatLon(45.6201, 30.1180), LatLon(45.9279, 30.5178), LatLon(46.4549, 30.9765)],
+    341210006: [LatLon(46.3602, 30.9084), LatLon(46.1119, 30.7039), LatLon(45.8101, 30.3797), LatLon(45.4903, 30.0377)],
 }
 
 _BASIN_ROUTES = {
@@ -386,11 +386,11 @@ def _harbour_traffic(b: _Build) -> None:
         (272100301, "TUG ILICHIVSK-3", SHIP_TYPE_TUG, 32.0, 10.0, 7.5,
          [LatLon(46.36, 31.18), LatLon(46.20, 30.95), LatLon(45.80, 31.40)]),
         (272100302, "PILOT ODESA-1", SHIP_TYPE_PILOT, 22.0, 6.0, 8.0,
-         [LatLon(46.44, 30.62), LatLon(46.10, 31.10)]),
+         [LatLon(46.46, 30.88), LatLon(46.10, 31.10)]),
         (272100303, "UKR PATROL P-190", SHIP_TYPE_MILITARY, 58.0, 9.0, 14.0,
          [LatLon(46.10, 30.60), LatLon(45.60, 31.20)]),
         (272100304, "SY MERIDIAN", SHIP_TYPE_SAILING, 14.0, 4.0, 6.0,
-         [LatLon(45.90, 30.30), LatLon(45.50, 30.90)]),
+         [LatLon(45.88, 30.45), LatLon(45.50, 30.90)]),
         # 18 kn, not the 30-odd a real HSC makes: two fixes more than 5 nm
         # apart inside 15 min are what _duplicate_mmsi_positions reads as two
         # transmitters wearing one MMSI, and scenery must not trip that.
@@ -423,7 +423,7 @@ def _vig_fast_contact(b: _Build) -> None:
         pos=LatLon(46.585, 31.030), crew=21, laden=True, name="MV KATERYNA at anchor",
     )
     b.assets.append(anchored)
-    start = LatLon(46.66, 31.20)
+    start = LatLon(46.5448, 31.3597)
     pos = destination(start, 235.0, nm_to_m(3.0))
     sog = 34.0
     cog = initial_bearing_deg(pos, anchored.pos)
@@ -499,8 +499,9 @@ def _vig_gap_reappear(b: _Build) -> None:
     """A long silence with nothing to explain it, then a displaced reappearance."""
 
     m = 352004111
-    route = [LatLon(46.35, 31.60), LatLon(46.05, 31.00), LatLon(45.60, 30.40),
-             LatLon(45.10, 29.90), LatLon(44.60, 29.30), LatLon(44.00, 28.95)]
+    route = [LatLon(46.28, 31.45), LatLon(46.05, 31.00), LatLon(45.60, 30.40),
+             LatLon(45.20, 30.00), LatLon(44.90, 29.90), LatLon(44.60, 29.30),
+             LatLon(44.00, 28.95)]
     b.positions += _route_fixes(m, route, 9.0, b.day.start, dt_s=VIGNETTE_DT_S, seed=21,
                                 end_t=b.day.end, drop_windows=[(b.hour(1.0), b.hour(5.0))])
     # The silence is classified, not accused -- on its own it raises nothing.
@@ -516,7 +517,7 @@ def _vig_identity_theft(b: _Build) -> None:
     """A second transmitter broadcasting a declared hull's identity, 90 nm away."""
 
     m = 271000999
-    b.positions += _frozen_spoof_fixes(m, LatLon(46.62, 31.33), b.hour(9.0), 400)
+    b.positions += _frozen_spoof_fixes(m, LatLon(46.56, 31.33), b.hour(9.0), 400)
     b.statics.append(_static(m, b.hour(9.0), "MV ANATOLIA", SHIP_TYPE_CARGO, 120.0, 20.0,
                              imo=valid_imo(9300030)))
     b.observed_loa[m] = 250.0
@@ -532,7 +533,7 @@ def _vig_neighbourhood_spoof(b: _Build) -> None:
     normal UTC second, which is what separates this from the jamming day.
     """
 
-    centre = LatLon(46.70, 30.60)
+    centre = LatLon(46.45, 31.05)
     for i in range(5):
         m = 272500401 + i
         p = destination(centre, i * 72.0, nm_to_m(1.5))
@@ -586,8 +587,8 @@ def _vig_receiver_coverage(b: _Build) -> None:
     """A gap out where the terrestrial receivers thin (south-west of 45.7N)."""
 
     m = 273990777
-    route = [LatLon(45.55, 30.02), LatLon(45.20, 29.72), LatLon(44.90, 29.40),
-             LatLon(44.62, 29.10), LatLon(44.20, 28.90), LatLon(43.70, 28.95)]
+    route = [LatLon(45.55, 30.05), LatLon(45.20, 29.95), LatLon(44.90, 29.90),
+             LatLon(44.62, 29.25), LatLon(44.20, 28.90), LatLon(43.70, 28.95)]
     b.positions += _route_fixes(
         m, route, 8.5, b.day.start, dt_s=VIGNETTE_DT_S, seed=41, end_t=b.day.end,
         drop_windows=[(b.hour(2.5), b.hour(6.0))],
@@ -598,7 +599,7 @@ def _vig_receiver_coverage(b: _Build) -> None:
 def _vig_slot_collision(b: _Build) -> None:
     """Twenty-eight hulls at anchor; one goes quiet while the VHF slots are full."""
 
-    centre = LatLon(46.575, 31.02)
+    centre = LatLon(46.4600, 31.1800)
     rng = random.Random(5005 + b.day.index)
     for i in range(28):
         m = 341880001 + i
@@ -622,7 +623,7 @@ def _vig_weather_deviation(b: _Build) -> None:
     b.positions = [p for p in b.positions if p.mmsi != m]
     route = [
         destination(p, 120.0, nm_to_m(6.0))
-        for p in (LatLon(46.44, 30.80), LatLon(46.20, 30.52), LatLon(45.85, 30.22), LatLon(45.45, 29.95))
+        for p in (LatLon(46.3602, 30.9084), LatLon(46.1119, 30.7039), LatLon(45.8101, 30.3797), LatLon(45.4903, 30.0377))
     ]
     b.positions += _route_fixes(m, _passage(route, 11.0, b.day.end - b.day.start), 11.0,
                                 b.day.start, dt_s=BACKGROUND_DT_S, seed=61, end_t=b.day.end)
@@ -656,9 +657,13 @@ def _vig_zone_approach(b: _Build) -> None:
 
     m = 636020117
     b.positions = [p for p in b.positions if p.mmsi != m]
-    mda = LatLon(45.98, 30.18)
-    start = destination(mda, 300.0, nm_to_m(17.0))
-    end = destination(mda, 300.0, nm_to_m(10.5))
+    # The declared mine danger area, well offshore -- it used to sit inland
+    # behind the Budjak coast, taking the hull standing into it with it.
+    # 120 deg means the run-in comes off the open sea and crosses the corridor
+    # on its way in, which is what "off-corridor" is meant to look like.
+    mda = LatLon(45.85, 30.80)
+    start = destination(mda, 120.0, nm_to_m(17.0))
+    end = destination(mda, 120.0, nm_to_m(10.5))
     b.positions += _route_fixes(m, [start, end], 8.0, b.hour(16.0), dt_s=VIGNETTE_DT_S,
                                 seed=81, end_t=b.day.end)
 

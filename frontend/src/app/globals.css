@@ -19,6 +19,64 @@
   box-sizing: border-box;
 }
 
+/* ---------------------------------------------------------------- scrollbars
+   Styled once, globally, rather than per container: every scroller in the
+   console is a panel over the same dark ground, so a bar that matches the
+   border colour is the one answer, and a new scroller inherits it instead of
+   falling back to the platform default beside three that do not.
+
+   Flat by construction -- square ends, one flat fill, no gradient, no inset
+   shadow, no stepper arrows, and a transparent track so the panel colour shows
+   through and the bar reads as a mark on the surface rather than a channel cut
+   into it. The only state is a colour step on hover.
+
+   Overlay scrollbars (macOS, and Chrome on touch) become permanently visible
+   once ::-webkit-scrollbar is styled, so the gutter is reserved rather than
+   floating: 8px of padding is cheaper than content reflowing the moment a list
+   grows past its box. */
+:root {
+  --scrollbar-w: 8px;
+  --scrollbar-thumb: var(--border);
+  --scrollbar-thumb-hover: #3b4759;
+}
+
+/* Firefox: no pseudo-elements, two properties, same palette. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: var(--scrollbar-w);
+  height: var(--scrollbar-w);
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 0;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+/* Hidden until the pointer is over the scroller, so a resting panel is a clean
+   rectangle. It still occupies its gutter throughout -- only the fill changes,
+   so nothing reflows on hover. */
+*::-webkit-scrollbar-thumb {
+  transition: background 120ms ease;
+}
+:not(:hover) > ::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+/* MapLibre's own controls and the PDF <object> render their own chrome; leave
+   them to it rather than fighting a shadow DOM we do not own. */
+.maplibregl-map ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
 html,
 body {
   margin: 0;
@@ -41,8 +99,16 @@ body {
 .workspace {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr 400px;
+  /* One variable drives the panel width, the grid and the drawer's offset, so
+     collapsing cannot leave the drawer floating over a panel that is not there. */
+  --panel-w: 400px;
+  --rail-w: 44px;
+  grid-template-columns: 1fr var(--panel-w) var(--rail-w);
   min-height: 0;
+  transition: grid-template-columns 180ms ease;
+}
+.workspace.collapsed {
+  --panel-w: 0px;
 }
 
 .map-wrap {
@@ -110,6 +176,7 @@ button:hover {
 }
 /* A link that has to sit in a row of buttons -- the PDF export is a plain
    <a download> so the browser names the file from Content-Disposition. */
+.btn,
 a.btn {
   font: inherit;
   color: var(--text);
@@ -120,6 +187,7 @@ a.btn {
   cursor: pointer;
   text-decoration: none;
 }
+.btn:hover,
 a.btn:hover {
   border-color: var(--accent);
 }
@@ -137,12 +205,6 @@ button.active {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-.sidebar .modeswitch {
-  display: flex;
-  gap: 6px;
-  padding: 10px;
-  border-bottom: 1px solid var(--border);
 }
 .sidebar .scroll {
   overflow-y: auto;
@@ -226,7 +288,7 @@ button.active {
 /* ---- evidence drawer ---- */
 .drawer {
   position: absolute;
-  right: 400px;
+  right: calc(var(--panel-w) + var(--rail-w));
   top: 0;
   bottom: 0;
   width: 440px;
@@ -266,6 +328,255 @@ button.active {
   margin: 0;
 }
 
+.kv dd.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.app6 {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.app6-glyph {
+  flex: 0 0 auto;
+  width: 160px;
+  background: #f4f6f8;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.app6-glyph svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.app6 .kv {
+  flex: 1;
+  margin-bottom: 0;
+  grid-template-columns: 130px 1fr;
+}
+
+/* ---- brief / full toggle in the drawer header ---- */
+.brief-toggle {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.brief-toggle button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.brief-toggle button.active {
+  background: var(--accent);
+  color: #06101c;
+  font-weight: 600;
+}
+
+/* ---- verdict card ---- */
+.verdict {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--muted);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--panel-2);
+  margin-bottom: 6px;
+}
+.verdict--alert {
+  border-left-color: var(--warn);
+}
+.verdict--monitoring {
+  border-left-color: var(--accent);
+}
+.verdict--suppressed {
+  border-left-color: var(--muted);
+}
+.verdict-kind {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.verdict-line {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.verdict-conf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.verdict-conf-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.confbar {
+  display: inline-flex;
+  gap: 3px;
+}
+.confbar span {
+  width: 16px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.confbar span.on {
+  background: var(--warn);
+}
+.verdict-action {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.verdict-action-do {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.verdict-action-why {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.verdict-action-when {
+  font-size: 12px;
+  color: var(--warn);
+  margin-top: 3px;
+}
+
+/* ---- "why we think this" plain list ---- */
+.why {
+  margin-bottom: 10px;
+}
+.why-head {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 10px 0 4px;
+}
+.why ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.why li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.why li.why-ruled {
+  flex-direction: column;
+  gap: 1px;
+}
+.why-because {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.why-tag {
+  font-size: 10.5px;
+  color: var(--ok);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.strength {
+  display: inline-flex;
+  gap: 2px;
+  flex: 0 0 auto;
+  position: relative;
+  top: -1px;
+}
+.strength span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.strength span.on {
+  background: var(--muted);
+}
+
+.ind-brief {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+
+/* ---- APP-6D summary ---- */
+.app6 {
+  align-items: center;
+}
+.app6-glyph {
+  width: 96px;
+  flex: 0 0 auto;
+}
+.app6-plain {
+  font-size: 12.5px;
+  flex: 1;
+  min-width: 0;
+}
+.app6-sidc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.app6-sidc code {
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  word-break: break-all;
+}
+.amp-letter {
+  font-size: 9px;
+  color: var(--muted);
+  margin-left: 3px;
+}
+
+/* ---- forensic panel ---- */
+.fx-headline {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+.fx-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.chip {
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 7px;
+  color: var(--muted);
+}
+.chip--ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+}
+.chip--bad {
+  color: var(--crit);
+  border-color: color-mix(in srgb, var(--crit) 45%, var(--border));
+}
+.fx-shapes {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
 /* ---- ledger table ---- */
 table.ledger {
   width: 100%;
@@ -300,6 +611,43 @@ table.ledger tr.total td {
   color: var(--warn);
 }
 
+/* The raw-payload disclosure. Flat: a marker, a label, and a rule -- no
+   chevron rotation, no box, nothing that reads as a second panel inside the
+   panel it is already in. */
+.raw {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.raw > summary {
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  user-select: none;
+}
+.raw > summary::-webkit-details-marker {
+  display: none;
+}
+.raw > summary::before {
+  content: "\25b8";
+  display: inline-block;
+  width: 12px;
+  color: var(--muted);
+}
+.raw[open] > summary::before {
+  content: "\25be";
+}
+.raw > summary:hover {
+  color: var(--text);
+}
+.raw > pre.card,
+.raw > .loading {
+  margin-top: 8px;
+}
+
 pre.card {
   background: #0a0e13;
   border: 1px solid var(--border);
@@ -322,16 +670,56 @@ pre.card {
 }
 
 /* ---- legend ---- */
+/* Dimmed until wanted: the legend is a reference, not a finding, and at full
+   strength it competes with the contacts it is explaining. */
+.sym-toggle {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 5;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(18, 24, 33, 0.92);
+  backdrop-filter: blur(4px);
+  opacity: 0.5;
+  transition: opacity 140ms ease;
+}
+.sym-toggle:hover {
+  opacity: 1;
+}
+.sym-toggle button {
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.sym-toggle button.active {
+  background: var(--accent);
+  color: #06121f;
+  font-weight: 600;
+}
+
 .legend {
   position: absolute;
   left: 12px;
   bottom: 12px;
+  opacity: 0.28;
+  transition: opacity 140ms ease;
   background: rgba(18, 24, 33, 0.92);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
   max-width: 260px;
   backdrop-filter: blur(4px);
+}
+.legend:hover,
+.legend:focus-within {
+  opacity: 1;
 }
 .legend h3 {
   margin: 0 0 6px;
@@ -592,7 +980,7 @@ a {
 }
 
 /* --------------------------------------------------------------------------
-   demo month: transport, scenario ticks, day callout
+   demo month: transport, anomaly ticks, day callout
    -------------------------------------------------------------------------- */
 
 .transport {
@@ -630,7 +1018,7 @@ a {
   padding: 3px 5px;
 }
 
-/* a day carrying a planted scenario */
+/* a day carrying an anomaly */
 .scrubber-tick {
   position: absolute;
   top: 1px;
@@ -738,4 +1126,211 @@ a {
 }
 .callout-btn:hover {
   border-color: var(--accent);
+}
+
+
+/* --- Operator card viewer -------------------------------------------------
+   The card is read on screen before it is sent; the frame and the download
+   button point at the same endpoint, so what is reviewed is what is saved. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06101c;
+  font-weight: 600;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(4, 8, 13, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3vh 3vw;
+}
+.modal {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.card-viewer {
+  width: min(1000px, 94vw);
+  height: min(92vh, 1200px);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.modal-title {
+  font-size: 13px;
+  color: var(--muted);
+}
+.modal-title b {
+  color: var(--text);
+}
+.modal-actions {
+  display: flex;
+  gap: 8px;
+}
+.modal-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #1b1b1b;
+}
+.modal-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+
+/* --- Mode rail ------------------------------------------------------------
+   Always present, so a collapsed panel is never a dead end. */
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px 4px;
+  background: var(--panel-2);
+  border-left: 1px solid var(--border);
+}
+/* Icon only, and borderless in every state: the rail is chrome, and a box
+   around each glyph competes with the chart for attention. State is carried by
+   the icon itself -- dim when idle, lit when active. */
+.rail-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  transition: color 120ms ease, background 120ms ease, filter 120ms ease;
+}
+.rail-btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+  filter: none;
+}
+.rail-btn.active,
+.rail-btn.active:hover {
+  color: #ffffff;
+  background: transparent;
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.55))
+    drop-shadow(0 0 11px rgba(255, 255, 255, 0.28));
+}
+.rail-spacer {
+  flex: 1;
+}
+.rail-hint {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+/* Panel header replaces the old Watch/Forensic button pair: the rail owns
+   mode now, so this only names the panel and offers the collapse. */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.panel-title {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.panel-collapse {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 8px;
+  line-height: 1.2;
+}
+.panel-collapse:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+/* Collapsed: the panel keeps its DOM (so scroll position and any in-flight
+   fetch survive) but takes no width and no clicks. */
+.workspace.collapsed .sidebar {
+  overflow: hidden;
+  border-left: 0;
+  pointer-events: none;
+}
+
+/* ---- login curtain ----
+   A dark overlay staged over the running console. "Sign in" adds
+   --open, which slides the whole sheet up and out of the way. */
+.login-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  transition: transform 720ms cubic-bezier(0.7, 0, 0.2, 1),
+    opacity 480ms ease 240ms;
+}
+.login-gate--open {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.login-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+.login-icon {
+  width: 56px;
+  height: 56px;
+  color: var(--accent);
+}
+.login-brand {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+.login-btn {
+  padding: 10px 28px;
+  background: var(--accent);
+  color: #06121f;
+  border: 0;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
 }

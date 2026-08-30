@@ -81,12 +81,17 @@ NOW = BASE_T + 5 * 3600
 # toward the Romanian TSS off Sulina. Declared, published geometry. This is
 # the humanitarian grain corridor and stays corridors[0] -- the fallback the
 # deviation detector uses when a transit names no corridor.
+# Every waypoint below is verified against a land mask, waypoints *and* the
+# legs between them: two points can each be in water while the straight line
+# joining them crosses a headland, which is how this centreline used to run
+# overland across the Budjak coast between the Dniester liman and the Danube
+# delta. tests/test_geography.py re-runs that check on the whole demo month.
 CORRIDOR_CENTRELINE = (
-    LatLon(46.58, 30.98),
-    LatLon(46.40, 30.72),
-    LatLon(46.05, 30.35),
-    LatLon(45.55, 30.00),
-    LatLon(45.15, 29.78),
+    LatLon(46.52, 31.00),
+    LatLon(46.30, 30.85),
+    LatLon(46.00, 30.60),
+    LatLon(45.55, 30.05),
+    LatLon(45.20, 29.95),
 )
 CORRIDOR_HALF_WIDTH_NM = 3.0
 
@@ -95,25 +100,30 @@ CORRIDOR_HALF_WIDTH_NM = 3.0
 # a manifested hull far from its lane still reads as "off route" rather than
 # being scored against the Odesa corridor 150 nm away.
 CONSTANTA_BOSPHORUS_CENTRELINE = (
+    LatLon(44.90, 29.90),   # east of the Danube delta, which reaches 29.66E
+    LatLon(44.60, 29.30),
     LatLon(44.12, 28.72),
     LatLon(43.55, 28.95),
     LatLon(42.60, 29.05),
     LatLon(41.55, 29.10),
-    LatLon(41.24, 29.13),
+    LatLon(41.29, 29.14),
 )
 BOSPHORUS_CAUCASUS_CENTRELINE = (
-    LatLon(41.24, 29.13),
+    LatLon(41.29, 29.14),
     LatLon(41.90, 31.60),
     LatLon(42.80, 34.30),
     LatLon(43.90, 36.60),
     LatLon(44.62, 37.78),
 )
+# North of the Sinop headland, which reaches 42.10N around 35.0E -- the old
+# 41.75N/34.00E waypoint sat inland in Kastamonu.
 GEORGIA_BOSPHORUS_CENTRELINE = (
-    LatLon(41.63, 41.62),
-    LatLon(41.80, 38.50),
-    LatLon(41.75, 34.00),
-    LatLon(41.45, 30.50),
-    LatLon(41.24, 29.13),
+    LatLon(41.68, 41.55),
+    LatLon(41.90, 38.50),
+    LatLon(42.40, 35.00),
+    LatLon(42.30, 33.00),
+    LatLon(41.75, 31.00),
+    LatLon(41.29, 29.14),
 )
 BASIN_HALF_WIDTH_NM = 4.0
 
@@ -335,7 +345,7 @@ def _geofences() -> GeofenceSet:
             Zone(
                 "MDA-ODESA-S",
                 ZoneKind.MINE_DANGER,
-                tuple(circle_polygon(LatLon(45.98, 30.18), 6.0)),
+                tuple(circle_polygon(LatLon(45.85, 30.80), 6.0)),
                 name="Mine danger area S of the corridor",
                 source="Ukrainian Navy corridor declaration",
             ),
@@ -352,7 +362,7 @@ def _geofences() -> GeofenceSet:
             Zone(
                 "ANCH-PIVDENNYI",
                 ZoneKind.ANCHORAGE,
-                tuple(circle_polygon(LatLon(46.575, 31.02), 3.2)),
+                tuple(circle_polygon(LatLon(46.4600, 31.1800), 3.2)),
                 name="Pivdennyi designated anchorage",
                 source="USPA",
             ),
@@ -366,7 +376,7 @@ def _geofences() -> GeofenceSet:
             Zone(
                 "APPR-PIVDENNYI",
                 ZoneKind.PORT_APPROACH,
-                tuple(circle_polygon(LatLon(46.60, 31.00), 5.0)),
+                tuple(circle_polygon(LatLon(46.4850, 31.1600), 5.0)),
                 name="Pivdennyi port approach",
                 source="OpenSeaMap",
             ),
@@ -609,11 +619,14 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
 
     # --- manifested merchants along the corridor -------------------
     manifest_routes = {
-        636020115: [LatLon(46.60, 31.05), LatLon(46.42, 30.74), LatLon(46.05, 30.36), LatLon(45.70, 30.10)],
-        215881000: [LatLon(46.33, 30.70), LatLon(46.05, 30.35), LatLon(45.60, 30.02), LatLon(45.20, 29.80)],
-        271000445: [LatLon(46.30, 30.66), LatLon(46.00, 30.32), LatLon(45.55, 30.00), LatLon(45.18, 29.78)],
-        636020117: [LatLon(46.56, 30.97), LatLon(46.30, 30.62), LatLon(45.95, 30.30), LatLon(45.55, 30.05)],
-        248001222: [LatLon(46.52, 30.92), LatLon(46.40, 30.72), LatLon(46.10, 30.40), LatLon(45.75, 30.12)],
+        # Carried across from the old centreline by along-track/cross-track
+        # position, not re-drawn: each hull keeps the offset from the corridor
+        # it had before, which is what the deviation detector reads.
+        636020115: [LatLon(46.4979, 31.0686), LatLon(46.3306, 30.8639), LatLon(45.9671, 30.5703), LatLon(45.6961, 30.2227)],
+        215881000: [LatLon(46.2420, 30.8519), LatLon(45.9678, 30.5607), LatLon(45.6201, 30.1180), LatLon(45.2476, 29.9565)],
+        271000445: [LatLon(46.2120, 30.8192), LatLon(45.9279, 30.5178), LatLon(45.5783, 30.0846), LatLon(45.2274, 29.9421)],
+        636020117: [LatLon(46.5002, 31.0013), LatLon(46.2102, 30.7805), LatLon(45.8861, 30.4844), LatLon(45.5687, 30.1318)],
+        248001222: [LatLon(46.4549, 30.9765), LatLon(46.3089, 30.8561), LatLon(46.0126, 30.6079), LatLon(45.7379, 30.2561)],
     }
     for t_ in transits:
         if t_.mmsi not in manifest_routes:
@@ -695,7 +708,7 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
     #     with synthetic-track fingerprints. A second MMSI broadcasting the
     #     real ship's IMO/name 40 nm away is jamming-immune evidence.
     spoofer_mmsi = 271000999
-    spoof_centre = LatLon(46.62, 31.33)   # calm cell, far from the real ANATOLIA
+    spoof_centre = LatLon(46.56, 31.33)   # calm cell, far from the real ANATOLIA
     positions += _frozen_spoof_fixes(spoofer_mmsi, spoof_centre, BASE_T + 2.0 * 3600, 200)
     statics.append(AisStaticReport(mmsi=spoofer_mmsi, t=BASE_T + 2 * 3600, imo=valid_imo(9300030),
                                    name="MV ANATOLIA", ship_type=SHIP_TYPE_CARGO,
@@ -773,9 +786,9 @@ def build_watch_scene(seed: int = 7) -> ScenarioBundle:
     # --- the fast, low-freeboard night contact (Priority 1) -------
     anchored = ProtectedAsset(
         asset_id="ANCHORED-KATERYNA", kind="anchored_merchant",
-        pos=LatLon(46.585, 31.030), crew=21, laden=True, name="MV KATERYNA at anchor",
+        pos=LatLon(46.4700, 31.1900), crew=21, laden=True, name="MV KATERYNA at anchor",
     )
-    fast_start = LatLon(46.66, 31.20)
+    fast_start = LatLon(46.5448, 31.3597)
     fast_now = destination(fast_start, 235.0, nm_to_m(3.0))
     fast_sog, fast_cog = 34.0, initial_bearing_deg(fast_now, anchored.pos)
     eo_dets = []
@@ -898,7 +911,7 @@ def historical_incident(seed: int = 7) -> tuple[Scene, Incident, list[Sentinel1P
 
     t_incident = BASE_T + 2.5 * 3600
     victim_mmsi = 636029001
-    victim_route = [LatLon(46.30, 30.62), LatLon(46.10, 30.40), LatLon(45.98, 30.30)]
+    victim_route = [LatLon(46.2102, 30.7805), LatLon(46.0126, 30.6079), LatLon(45.9135, 30.4931)]
     victim_fixes = _route_fixes(victim_mmsi, victim_route, 11.5, BASE_T + 0.5 * 3600,
                                 seed=seed + 5,
                                 drop_windows=[(t_incident + 120, BASE_T + WINDOW_S)])
@@ -913,7 +926,7 @@ def historical_incident(seed: int = 7) -> tuple[Scene, Incident, list[Sentinel1P
 
     # a non-cooperative contact an hour before, within 6 nm of the incident,
     # held on a coastal thermal camera (bearing-only)
-    approach = destination(LatLon(45.98, 30.30), 60.0, nm_to_m(5.0))
+    approach = destination(LatLon(45.9135, 30.4931), 60.0, nm_to_m(5.0))
     cam = scene.cameras["CAM-ODESA-S"]
     pre_dets = []
     for j in range(4):
@@ -933,7 +946,7 @@ def historical_incident(seed: int = 7) -> tuple[Scene, Incident, list[Sentinel1P
             last_t=t_incident - 900,
             last_pos=approach,
             last_sog_kn=28.0,
-            last_cog_deg=initial_bearing_deg(approach, LatLon(45.98, 30.30)),
+            last_cog_deg=initial_bearing_deg(approach, LatLon(45.9135, 30.4931)),
             observed_loa_m=7.0,
             eo_tracks=[(cam, EoTrack("eot-prestrike", cam.camera_id, pre_dets))],
             night=True,
@@ -944,7 +957,7 @@ def historical_incident(seed: int = 7) -> tuple[Scene, Incident, list[Sentinel1P
         incident_id="INC-2026-0719-ODS",
         kind=IncidentType.STRIKE,
         t=t_incident,
-        pos=LatLon(45.98, 30.30),
+        pos=LatLon(45.9135, 30.4931),
         victim_mmsi=victim_mmsi,
         victim_name="MV GOLDEN LEO",
         narrative="Bulk carrier struck in open water ~ 40 nm SSE of Odesa; flooding, abandoned, subsequently sank.",

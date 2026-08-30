@@ -231,7 +231,41 @@ def export_prosecutor_bundle(pkg: ForensicPackage) -> dict[str, Any]:
     }
 
 
+def export_summary(pkg: ForensicPackage) -> dict[str, Any]:
+    """The one-page brief: what happened, what is known, what is not.
+
+    The other four shapes are addressed to a recipient with a specific interest
+    -- a premium, a flag state, a designation, a prosecution -- and each carries
+    the full record because those readers need it. This one is for the duty
+    commander who has ninety seconds, so it carries the findings and the limits
+    and deliberately omits the raw record. The limits are not trimmed: a summary
+    that drops them is the one shape of this document that could mislead.
+    """
+
+    return {
+        "shape": "incident_summary",
+        "incident_id": pkg.incident.incident_id,
+        "vessel": pkg.incident.victim_name,
+        "casualty_type": pkg.incident.kind.value,
+        "time_utc": pkg.incident.t,
+        "position": [pkg.incident.pos.lat, pkg.incident.pos.lon],
+        "narrative": pkg.incident.narrative,
+        "gnss_interference": pkg.gnss_interference,
+        "nearby_contacts": [
+            {k: c.get(k) for k in ("contact_id", "name", "range_nm", "closest_t")}
+            for c in pkg.nearby_contacts
+        ],
+        "navtex_warnings_in_force": len(pkg.navtex_in_force),
+        "sentinel1_passes": len(pkg.sentinel1),
+        "indicator_timeline": pkg.indicator_timeline,
+        "explicit_contra_evidence": pkg.contra_evidence,
+        "statement_of_limits": pkg.limits,
+        "signature": pkg.signature,
+    }
+
+
 EXPORTS = {
+    "summary": export_summary,
     "underwriter": export_underwriter,
     "imo": export_imo_flag_state,
     "sanctions": export_sanctions_dossier,

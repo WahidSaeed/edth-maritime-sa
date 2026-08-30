@@ -27,6 +27,14 @@ FROM base AS runtime
 COPY --from=build /install /usr/local
 
 RUN useradd --system --uid 10001 --create-home maritime
+
+# The committed replay store + archived-response cache. On docker-compose this
+# is bind-mounted read-only from the host; on ECS/Fargate there is no host to
+# mount from, so bake the 0.3 MB tree into the image. Still overridable by
+# mounting a volume at /data.
+COPY data /data
+RUN chown -R maritime:maritime /data
+
 USER maritime
 
 EXPOSE 8000

@@ -52,15 +52,27 @@ export const probeInterference = (lat: number, lon: number, at: At = null) =>
   get<InterferenceSample>(`/interference${withAt(at, `lat=${lat}&lon=${lon}`)}`);
 
 /**
- * The operator card as a PDF, for escalation off the console.
+ * The evidence card as a PDF, for escalation off the console.
  *
  * A URL rather than a fetch: the browser's own download machinery honours the
  * `Content-Disposition` filename the API sets, which carries the scene
  * instant. Rebuilding that name here would be a second place for it to drift
  * from the window the card was actually computed in.
+ *
+ * Served inline by default so the viewer can render it in a frame;
+ * `download` flips the API to `attachment` for the save button.
  */
-export const cardPdfUrl = (contactId: string, at: At = null) =>
-  `${BASE}/contacts/${encodeURIComponent(contactId)}/evidence.pdf${withAt(at)}`;
+export const cardPdfUrl = (contactId: string, at: At = null, download = false) =>
+  `${BASE}/contacts/${encodeURIComponent(contactId)}/evidence.pdf${withAt(
+    at,
+    download ? "download=1" : undefined,
+  )}`;
+
+/** One forensic export shape as a report PDF. Inline to view, attachment to save. */
+export const forensicPdfUrl = (shape: string, download = false) =>
+  `${BASE}/forensic/incident.pdf?export=${encodeURIComponent(shape)}${
+    download ? "&download=1" : ""
+  }`;
 
 export async function getForensic(exportShape?: string): Promise<ForensicPackage> {
   const q = exportShape ? `?export=${encodeURIComponent(exportShape)}` : "";
