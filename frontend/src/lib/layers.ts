@@ -2,7 +2,14 @@ import * as turf from "@turf/turf";
 import type { Feature, FeatureCollection, Point } from "geojson";
 import type { Map as MlMap } from "maplibre-gl";
 import type { Contact, WatchScene } from "./types";
-import { iconId, registerShipIcons, type VesselClass } from "./shipIcons";
+import {
+  app6IconId,
+  iconId,
+  registerApp6Icons,
+  registerShipIcons,
+  type App6Identity,
+  type VesselClass,
+} from "./shipIcons";
 
 // ---------------------------------------------------------------------------
 // palette
@@ -45,6 +52,19 @@ export function contactColorKey(c: Contact): string {
   return c.status;
 }
 
+/**
+ * APP-6D standard identity for a contact -- the client mirror of
+ * ``maritime_sa.app6.standard_identity``. Capped at "suspect": the console
+ * never asserts a hostile intent it was built not to infer.
+ */
+export function app6Identity(c: Contact): App6Identity {
+  if (c.kind === "fused") return "pending";
+  if (c.status === "queue") return "suspect";
+  if (c.is_cooperative) return "neutral";
+  if (c.mmsi != null || c.associated_ais || c.last_pos != null) return "unknown";
+  return "pending";
+}
+
 // ---------------------------------------------------------------------------
 // contacts -> GeoJSON
 // ---------------------------------------------------------------------------
@@ -74,6 +94,7 @@ export function contactsToGeoJSON(scene: WatchScene): FeatureCollection<Point> {
         loa: c.loa_m ?? UNKNOWN_LOA_M,
         loaKnown: c.loa_m != null,
         icon: iconId((c.vessel_class ?? "unknown") as VesselClass, contactColorKey(c)),
+        app6Icon: app6IconId(app6Identity(c)),
       },
     });
   }
@@ -141,6 +162,7 @@ export const CONTACT_RING_RADIUS: any = [
 export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interference: FeatureCollection) {
   // must precede the contact layer that references these images by id
   registerShipIcons(map);
+  registerApp6Icons(map);
 
   map.addSource("scene", { type: "geojson", data: sceneGeo });
   map.addSource("interference", { type: "geojson", data: interference });
@@ -360,6 +382,32 @@ export function addAppLayers(map: MlMap, sceneGeo: FeatureCollection, interferen
       // or because the server interpolated the vertex -- is drawn slightly
       // back. Where it is shown is a computation, not a report, and the
       // difference should be visible without being loud.
+      "icon-opacity": ["case", ["get", "interpolated"], 0.82, 1.0],
+    },
+  });
+  // Alternate symbology: the APP-6D affiliation frame. Hidden by default;
+  // MapView flips visibility between this and contact-ship. North-up (frames
+  // are not rotated to course) and not size-coded -- identity is the whole
+  // message here, length lives in the drawer.
+  map.addLayer({
+    id: "contact-app6",
+    type: "symbol",
+    source: "contacts",
+    layout: {
+      visibility: "none",
+      "icon-image": ["get", "app6Icon"],
+      "icon-size": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        4, 0.5,
+        7, 0.72,
+        10, 0.95,
+      ],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+    },
+    paint: {
       "icon-opacity": ["case", ["get", "interpolated"], 0.82, 1.0],
     },
   });

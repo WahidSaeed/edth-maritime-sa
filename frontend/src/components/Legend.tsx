@@ -3,7 +3,19 @@
 import { useEffect, useState } from "react";
 
 import { STATUS_COLOR, ZONE_COLOR } from "@/lib/layers";
-import { LEGEND_CLASSES, shipIconDataUrl } from "@/lib/shipIcons";
+import {
+  APP6_IDENTITIES,
+  app6IconDataUrl,
+  LEGEND_CLASSES,
+  shipIconDataUrl,
+} from "@/lib/shipIcons";
+
+const APP6_ROWS: Record<string, string> = {
+  pending: "Pending — no identity yet (bearing-only, fused track)",
+  unknown: "Unknown — detected, not associated to a cooperative identity",
+  neutral: "Neutral — cooperative: on the manifest or a trusted AIS identity",
+  suspect: "Suspect — on the dispatch queue (contact of concern)",
+};
 
 const CONTACT_ROWS: [string, string][] = [
   ["queue-critical", "Queue · time-critical"],
@@ -25,6 +37,7 @@ export default function Legend() {
   // Icons are canvas-drawn, so they can only be built once we are in the
   // browser; on the SSR pass the rows render without their swatch.
   const [icons, setIcons] = useState<Record<string, string>>({});
+  const [app6, setApp6] = useState<Record<string, string>>({});
   useEffect(() => {
     const out: Record<string, string> = {};
     for (const { c, loa } of LEGEND_CLASSES) {
@@ -35,6 +48,12 @@ export default function Legend() {
       if (url) out[c] = url;
     }
     setIcons(out);
+    const frames: Record<string, string> = {};
+    for (const id of APP6_IDENTITIES) {
+      const url = app6IconDataUrl(id);
+      if (url) frames[id] = url;
+    }
+    setApp6(frames);
   }, []);
 
   return (
@@ -60,6 +79,16 @@ export default function Legend() {
           {label}
         </div>
       ))}
+      <h3 style={{ marginTop: 10 }}>APP-6D identity (frame view)</h3>
+      {APP6_IDENTITIES.map((id) => (
+        <div className="row" key={id}>
+          <span className="ship-swatch">
+            {app6[id] ? <img src={app6[id]} alt="" /> : null}
+          </span>
+          {APP6_ROWS[id]}
+        </div>
+      ))}
+
       <h3 style={{ marginTop: 10 }}>Zones</h3>
       {ZONE_ROWS.map(([k, label]) => (
         <div className="row" key={k}>

@@ -197,6 +197,119 @@ export function iconId(c: VesselClass, colorKey: string): string {
   return `ship-${c}-${colorKey}`;
 }
 
+// ---------------------------------------------------------------------------
+// APP-6D affiliation frames (alternate symbology, toggled on from the map)
+// ---------------------------------------------------------------------------
+//
+// Sea-surface dimension frames: NEUTRAL is a square, every other identity is a
+// quatrefoil. PENDING and SUSPECT ("assumed" identities) are dashed. Colours
+// are the APP-6D light fill / medium stroke pairs -- the same constants the
+// server uses in maritime_sa/app6.py, so the map and the evidence card agree.
+
+export type App6Identity = "pending" | "unknown" | "neutral" | "suspect";
+export const APP6_IDENTITIES: App6Identity[] = ["pending", "unknown", "neutral", "suspect"];
+
+const APP6_FILL: Record<App6Identity, string> = {
+  pending: "#FFFF80",
+  unknown: "#FFFF80",
+  neutral: "#AAFFAA",
+  suspect: "#FF8080",
+};
+const APP6_STROKE: Record<App6Identity, string> = {
+  pending: "#FFD800",
+  unknown: "#FFD800",
+  neutral: "#00A651",
+  suspect: "#FF0000",
+};
+const APP6_DASHED: Set<App6Identity> = new Set(["pending", "suspect"]);
+
+export function app6IconId(identity: App6Identity): string {
+  return `app6-${identity}`;
+}
+
+function drawApp6(identity: App6Identity): ImageData | null {
+  const canvas = document.createElement("canvas");
+  canvas.width = CANVAS * RATIO;
+  canvas.height = CANVAS * RATIO;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.scale(RATIO, RATIO);
+  ctx.translate(CANVAS / 2, CANVAS / 2);
+  ctx.lineJoin = "round";
+
+  const r = 15;
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = OUTLINE; // dark seam first, for separation over the chart
+  ctx.fillStyle = APP6_FILL[identity];
+
+  const trace = () => {
+    ctx.beginPath();
+    if (identity === "neutral") {
+      ctx.rect(-r, -r, 2 * r, 2 * r);
+    } else {
+      // quatrefoil: four lobes on the axes
+      const lobe = r * 0.62;
+      const off = r * 0.52;
+      for (const [dx, dy] of [
+        [0, -off],
+        [off, 0],
+        [0, off],
+        [-off, 0],
+      ]) {
+        ctx.moveTo(dx + lobe, dy);
+        ctx.arc(dx, dy, lobe, 0, Math.PI * 2);
+      }
+    }
+  };
+
+  trace();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.lineWidth = 1.7;
+  ctx.strokeStyle = APP6_STROKE[identity];
+  if (APP6_DASHED.has(identity)) ctx.setLineDash([4, 3]);
+  trace();
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // centre dot, so a frame with no fill contrast still reads as a contact
+  ctx.beginPath();
+  ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = APP6_STROKE[identity];
+  ctx.fill();
+
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+export function registerApp6Icons(map: MlMap) {
+  for (const id of APP6_IDENTITIES) {
+    const key = app6IconId(id);
+    if (map.hasImage(key)) continue;
+    const img = drawApp6(id);
+    if (img) map.addImage(key, img, { pixelRatio: RATIO });
+  }
+}
+
+/** APP-6D frame as a data URL, for the legend. */
+export function app6IconDataUrl(identity: App6Identity): string | null {
+  if (typeof document === "undefined") return null;
+  const src = document.createElement("canvas");
+  src.width = CANVAS * RATIO;
+  src.height = CANVAS * RATIO;
+  const sctx = src.getContext("2d");
+  const img = drawApp6(identity);
+  if (!sctx || !img) return null;
+  sctx.putImageData(img, 0, 0);
+  const out = document.createElement("canvas");
+  out.width = CANVAS;
+  out.height = CANVAS;
+  const octx = out.getContext("2d");
+  if (!octx) return null;
+  octx.drawImage(src, 0, 0, CANVAS, CANVAS);
+  return out.toDataURL();
+}
+
 /**
  * Register one icon per (class x queue status). Ten classes by five statuses
  * is fifty small images, generated once on map load — cheap next to keeping

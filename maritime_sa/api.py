@@ -42,7 +42,8 @@ from .month import (
     day_for,
     month_days,
 )
-from .pdfcard import card_filename, card_pdf
+from .pdfcard import card_filename, card_pdf, forensic_filename, forensic_pdf
+from .app6 import describe as app6_describe
 from .pipeline import WatchResult, evidence_card, run_forensic, run_watch
 from .scenario import (
     build_archive_scene,
@@ -523,6 +524,7 @@ def contact_evidence(contact_id: str, at: float | None = Query(None, description
         "queue_item": None if qitem is None else qitem.to_dict(),
         "gnss": None if contact_id not in w.gnss else w.gnss[contact_id].to_dict(),
         "indicators": [i.to_dict() for i in w.indicators if i.contact_id == contact_id],
+        "app6": app6_describe(contact, qitem is not None and qitem in w.prioritisation.queue),
         "card_text": evidence_card(w, contact_id),
     }
 
@@ -532,12 +534,21 @@ def contact_evidence(contact_id: str, at: float | None = Query(None, description
     response_class=Response,
     responses={200: {"content": {"application/pdf": {}}}},
 )
-def contact_evidence_pdf(contact_id: str, at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene")) -> Response:
-    """The same operator card as ``/evidence``, as a one-file PDF to attach.
+def contact_evidence_pdf(
+    contact_id: str,
+    at: float | None = Query(None, description="epoch seconds; omit for the live/configured scene"),
+    download: bool = Query(False, description="attachment instead of inline; the console views before it sends"),
+) -> Response:
+    """The same evidence card as ``/evidence``, as a one-file PDF.
 
-    ``Content-Disposition: attachment`` with the instant in the filename: an
-    escalation that leaves the console has to stay pinned to the window it was
-    computed in, and a browser tab titled "evidence.pdf" is not that.
+    Served ``inline`` by default so the console can show it before anyone
+    commits to sending it -- an escalation should be read on screen first, and
+    a file that lands in Downloads unread is not a review. ``?download=1``
+    switches to ``attachment``.
+
+    Either way the filename carries the instant: an escalation that leaves the
+    console has to stay pinned to the window it was computed in, and a browser
+    tab titled "evidence.pdf" is not that.
     """
 
     w = _watch(at)
@@ -545,11 +556,12 @@ def contact_evidence_pdf(contact_id: str, at: float | None = Query(None, descrip
         pdf = card_pdf(w, contact_id)
     except KeyError:
         raise HTTPException(404, f"unknown contact {contact_id}") from None
+    disposition = "attachment" if download else "inline"
     return Response(
         content=pdf,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="{card_filename(w, contact_id)}"',
+            "Content-Disposition": f'{disposition}; filename="{card_filename(w, contact_id)}"',
             # The card is a verdict about one instant, not a document that
             # ages well. Nothing downstream may serve a stale copy of it.
             "Cache-Control": "no-store",
@@ -562,6 +574,49 @@ def interference(lat: float, lon: float, t: float | None = None, at: float | Non
     w = _watch(at)
     when = t if t is not None else w.scene.now
     return w.scene.interference.sample(lat, lon, when).to_dict()
+
+
+@app.get(
+    "/forensic/incident.pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+def forensic_incident_pdf(
+    export: str = Query("summary", description=f"one of: {', '.join(sorted(EXPORTS))}"),
+    download: bool = Query(False, description="attachment instead of inline"),
+) -> Response:
+    """One forensic export shape as a report.
+
+    Inline by default, like the evidence card: a package addressed to an
+    insurer or a flag state is reviewed before it is sent, and a file that
+    lands unread in Downloads is not a review.
+    """
+
+    if export not in EXPORTS:
+        raise HTTPException(400, f"unknown export shape {export!r}; choose from {sorted(EXPORTS)}")
+    scene, incident, s1 = _forensic_inputs()
+    pkg = run_forensic(scene, incident, s1)
+
+    # The same bounded-LLM brief the evidence card carries, over the package's
+    # own findings. Falls back to a template with no key.
+    narrative = None
+    try:
+        from .narrative import forensic_brief
+
+        narrative = forensic_brief(pkg, export)
+    except Exception:
+        narrative = None
+
+    pdf = forensic_pdf(pkg, export, narrative=narrative)
+    disposition = "attachment" if download else "inline"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{forensic_filename(pkg, export)}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.post("/forensic/incident")

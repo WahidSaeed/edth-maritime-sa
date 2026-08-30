@@ -201,7 +201,10 @@ def _client():
     return TestClient(api.app)
 
 
-def test_endpoint_serves_the_pdf_as_a_named_attachment():
+def test_endpoint_serves_the_pdf_inline_so_the_console_can_show_it_first():
+    """Default is inline: an escalation is reviewed on screen before it is sent,
+    and a file that lands unread in Downloads is not a review."""
+
     c = _client()
     r = c.get("/contacts/EO-FAST-01/evidence.pdf")
     assert r.status_code == 200
@@ -209,7 +212,7 @@ def test_endpoint_serves_the_pdf_as_a_named_attachment():
     # The instant belongs in the filename: a card that leaves the console
     # still has to say which window it was computed in.
     disposition = r.headers["content-disposition"]
-    assert disposition.startswith("attachment; ")
+    assert disposition.startswith("inline; ")
     assert "evidence-card_EO-FAST-01_" in disposition and ".pdf" in disposition
     assert r.headers["cache-control"] == "no-store"
     assert r.content.startswith(b"%PDF-1.4")
@@ -217,5 +220,95 @@ def test_endpoint_serves_the_pdf_as_a_named_attachment():
     assert "EVIDENCE CARD" in _shown_text(r.content)
 
 
+def test_download_flag_switches_to_a_named_attachment():
+    c = _client()
+    r = c.get("/contacts/EO-FAST-01/evidence.pdf?download=1")
+    assert r.status_code == 200
+    disposition = r.headers["content-disposition"]
+    assert disposition.startswith("attachment; ")
+    assert "evidence-card_EO-FAST-01_" in disposition
+
+
+def test_pdf_carries_an_operator_brief_above_the_verbatim_card():
+    """The brief is prose *about* the ledger, printed above it and attributed.
+
+    With no FEATHERLESS_API_KEY the narrative comes from the deterministic
+    template -- the card must still export, and must still say who wrote the
+    paragraph, or a reader cannot tell computed text from generated text.
+    """
+
+    import os
+
+    prev = os.environ.pop("FEATHERLESS_API_KEY", None)
+    try:
+        from maritime_sa import narrative
+
+        narrative._CACHE.clear()
+        c = _client()
+        text = _shown_text(c.get("/contacts/EO-FAST-01/evidence.pdf").content)
+    finally:
+        if prev is not None:
+            os.environ["FEATHERLESS_API_KEY"] = prev
+        from maritime_sa import narrative as _n
+
+        _n._CACHE.clear()
+
+    assert "Operator brief" in text
+    assert "template" in text.lower()          # attribution line, not silent
+    # "EVIDENCE CARD" is the running page header, so order is checked against a
+    # marker that only the card body carries.
+    assert "INDICATORS" in text                # the ledger still follows verbatim
+    assert text.index("Operator brief") < text.index("INDICATORS")
+    # the designed sections are present and in order
+    assert text.index("Assessment") < text.index("Operator brief") < text.index("Computed card")
+
+
 def test_endpoint_404s_for_a_hull_that_was_not_in_the_window():
     assert _client().get("/contacts/NOT-A-HULL/evidence.pdf").status_code == 404
+
+
+# --- forensic report -------------------------------------------------------
+
+def test_every_export_shape_renders_a_pdf():
+    from maritime_sa.forensic import EXPORTS
+    from maritime_sa.pdfcard import forensic_pdf
+    from maritime_sa.pipeline import run_forensic
+    from maritime_sa.scenario import historical_incident
+
+    scene, incident, s1 = historical_incident()
+    pkg = run_forensic(scene, incident, s1)
+    assert "summary" in EXPORTS
+    for shape in EXPORTS:
+        pdf = forensic_pdf(pkg, shape)
+        assert pdf.startswith(b"%PDF-1.4")
+        assert len(pdf) > 4000, shape
+
+
+def test_forensic_report_leads_with_the_limits():
+    """A reader who stops after page one must not stop before the caveats."""
+
+    from maritime_sa.pdfcard import forensic_pdf
+    from maritime_sa.pipeline import run_forensic
+    from maritime_sa.scenario import historical_incident
+
+    scene, incident, s1 = historical_incident()
+    pkg = run_forensic(scene, incident, s1)
+    text = _shown_text(forensic_pdf(pkg, "summary"))
+    assert "Statement of limits" in text
+    assert "Document" in text
+    assert text.index("Statement of limits") < text.index("Document")
+
+
+def test_forensic_pdf_endpoint_serves_each_shape():
+    from maritime_sa.forensic import EXPORTS
+
+    c = _client()
+    for shape in EXPORTS:
+        r = c.get(f"/forensic/incident.pdf?export={shape}")
+        assert r.status_code == 200, shape
+        assert r.headers["content-type"] == "application/pdf"
+        assert r.headers["content-disposition"].startswith("inline; ")
+        assert f"forensic-{shape}_" in r.headers["content-disposition"]
+    assert c.get("/forensic/incident.pdf?export=nonsense").status_code == 400
+    r = c.get("/forensic/incident.pdf?export=summary&download=1")
+    assert r.headers["content-disposition"].startswith("attachment; ")
