@@ -1,0 +1,34 @@
+# Labelled windows for retro-validation (§11). Synthetic stand-ins in the shape
+# of open Black Sea reporting — geometry/statistics real, AIS simulated
+# (/about/provenance). At least three benign windows where the correct output is
+# silence.
+- id: BS-2026-07-19-regional
+  scenario: regional
+  label: benign_environment
+  note: >
+    Bulk carrier with an implausible position, but 14/31 peers show the same
+    GNSS degradation and character reads natural. Correct output: ENV_DEGRADED,
+    NOT an accusation.
+  expect: { subject_verdict: ENV_DEGRADED, subject_not: POSITION_FABRICATED }
+
+- id: BS-2026-07-19-fabricated
+  scenario: fabricated
+  label: incident
+  note: >
+    One hull: peers clean, interference low, sub-noise jitter, camera bearing
+    rate contradicts broadcast course at z=6.3.
+  expect: { subject_verdict: POSITION_FABRICATED, lead_time_min_gte: 5 }
+
+- id: BS-2026-07-19-contradiction
+  scenario: contradiction
+  label: abstain_expected
+  note: >
+    Regional interference active but the subject's character reads synthetic —
+    contradictory. Correct output: ABSTAIN, escalate as a question.
+  expect: { subject_verdict: ABSTAIN }
+
+- id: BS-2026-05-quiet-window
+  scenario: benign
+  label: benign
+  note: A quiet window. The correct output is silence.
+  expect: { subject_verdict: TRUSTED, max_non_trusted_fraction: 0.05 }

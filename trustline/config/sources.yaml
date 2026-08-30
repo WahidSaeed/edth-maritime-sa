@@ -1,0 +1,38 @@
+# Licence + attribution for every data source (§2.5.7). Rendered on /about/provenance.
+sources:
+  - id: aisstream
+    name: aisstream.io
+    licence: "Free tier, attribution appreciated"
+    use: Primary live AIS (terrestrial). Feeds coverage model.
+    status: adapter-built
+  - id: gfw
+    name: Global Fishing Watch API
+    licence: "CC BY-NC 4.0 (non-commercial)"
+    use: Independent cross-check of the gap classifier (gap/loitering/encounter/port-visit events).
+    status: adapter-built (needs GFW_API_TOKEN)
+  - id: marine_cadastre
+    name: NOAA Marine Cadastre
+    licence: "US Government public domain"
+    use: Algorithm development + calibration only. Wrong sea, right format. Never in a validation claim.
+    status: adapter-built
+  - id: gpsjam
+    name: gpsjam.org
+    licence: "Attribution; data derived from ADS-B Exchange"
+    use: Primary GNSS interference layer. Independent of maritime data.
+    status: stub
+  - id: carto_basemap
+    name: CARTO dark_all basemap (OpenStreetMap data)
+    licence: "CARTO free tier; ODbL for the underlying OSM data — attribution required and rendered on the map"
+    attribution: "© OpenStreetMap contributors © CARTO"
+    use: Basemap tiles under the tactical overlay.
+    status: in-use
+  - id: natural_earth
+    name: Natural Earth 10m land
+    licence: "Public domain"
+    use: Land mask for PIS sub-score B (coastline rendering now comes from the CARTO basemap).
+    status: in-use
+  - id: itu_mid
+    name: ITU Maritime Identification Digits
+    licence: "Public"
+    use: MMSI structural validation. Zero-I/O, committed JSON.
+    status: in-use

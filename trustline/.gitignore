@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+node_modules/
+.next/
+.env
+data/pg/
+
+# Recorded/derived AIS. Regenerable in one command (see README "Real AIS"), and
+# the NOAA day-zip is ~290 MB — well over GitHub's file limit.
+data/golden/*.ndjson
+data/golden/*.meta.json
+data/fixtures/marine_cadastre/
+# live capture: ~60 rows/s, so hundreds of MB per run
+data/live/
+!data/golden/.gitkeep
+!data/fixtures/.gitkeep

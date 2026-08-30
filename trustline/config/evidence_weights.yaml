@@ -1,0 +1,49 @@
+# TRUSTLINE evidence weights — ALL log-likelihood-ratio values, in decibans.
+# sha256 of this file is stored on EVERY verdict (integrity_verdict.weights_hash).
+# Illustrative starting values — calibrate against retro-validation (§11).
+version: 0.2.0
+
+inculpatory:
+  DUPLICATE_MMSI_SIMULTANEOUS: 16
+  CAMERA_CONTRADICTION: 15
+  DIMENSION_CONTRADICTION: 12
+  TELEPORT_WITH_COHERENCE: 11
+  SUB_NOISE_JITTER: 8
+  GRID_QUANTIZATION: 8
+  CONSTANT_DELTA: 7
+  CIRCLE_SIGNATURE: 9
+  FROZEN_POSITION: 9
+  INVALID_MMSI_STRUCTURE: 9
+  INVALID_IMO_CHECKSUM: 6
+  GAP_UNEXPLAINED: 7
+  IDENTITY_CHURN_HIGH: 5
+  ISOLATED_ANOMALY: 9
+
+exculpatory:
+  REGIONAL_INTERFERENCE_ACTIVE: -11
+  NEIGHBORHOOD_REGIONAL: -12
+  NATURAL_NOISE_SIGNATURE: -7
+  GAP_COVERAGE: -8
+  GAP_SLOT_COLLISION: -6
+  GAP_DEFENSIVE_SILENCE_MANIFESTED: -10    # T4a — declared in the transit manifest
+  GAP_DEFENSIVE_SILENCE_INFERRED: -5       # T4b — merely looks commercial-normal
+  GAP_STATIONARY_MOORED: -9
+  GAP_TRANSMITTER_FAULT: -4
+  IDENTITY_FULLY_VALID: -3
+  PRIOR_CLEAN_HISTORY_30D: -4
+
+# Correlated terms share a family; each family's summed contribution is clamped
+# to its cap BEFORE entering the posterior. LLR summation assumes conditional
+# independence, which does NOT hold for e.g. SUB_NOISE_JITTER + GRID_QUANTIZATION
+# (both synthetic-generator artefacts). Uncapped double-counting is how these
+# systems become overconfident.
+families:
+  synthetic_artefact:
+    members: [SUB_NOISE_JITTER, GRID_QUANTIZATION, CONSTANT_DELTA, FROZEN_POSITION, CIRCLE_SIGNATURE]
+    cap: 14
+  environment:
+    members: [REGIONAL_INTERFERENCE_ACTIVE, NEIGHBORHOOD_REGIONAL, NATURAL_NOISE_SIGNATURE]
+    cap: -16
+  identity_structure:
+    members: [INVALID_MMSI_STRUCTURE, INVALID_IMO_CHECKSUM]
+    cap: 12
